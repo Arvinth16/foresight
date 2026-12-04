@@ -1,0 +1,91 @@
+{
+ "uid": "foresight",
+ "title": "Foresight",
+ "refresh": "5s",
+ "time": {
+  "from": "now-15m",
+  "to": "now"
+ },
+ "panels": [
+  {
+   "type": "timeseries",
+   "title": "Proposals per second by outcome",
+   "datasource": {
+    "uid": "prom",
+    "type": "prometheus"
+   },
+   "gridPos": {
+    "h": 9,
+    "w": 12,
+    "x": 0,
+    "y": 0
+   },
+   "targets": [
+    {
+     "expr": "sum by (phase) (rate(foresight_proposals_total[1m]))",
+     "refId": "A"
+    }
+   ]
+  },
+  {
+   "type": "timeseries",
+   "title": "Proposal latency p95 (seconds)",
+   "datasource": {
+    "uid": "prom",
+    "type": "prometheus"
+   },
+   "gridPos": {
+    "h": 9,
+    "w": 12,
+    "x": 12,
+    "y": 0
+   },
+   "targets": [
+    {
+     "expr": "histogram_quantile(0.95, sum by (le) (rate(foresight_propose_seconds_bucket[1m])))",
+     "refId": "A"
+    }
+   ]
+  },
+  {
+   "type": "timeseries",
+   "title": "Share blocked or held",
+   "datasource": {
+    "uid": "prom",
+    "type": "prometheus"
+   },
+   "gridPos": {
+    "h": 9,
+    "w": 12,
+    "x": 0,
+    "y": 9
+   },
+   "targets": [
+    {
+     "expr": "sum(rate(foresight_proposals_total{phase=~\"denied|held\"}[1m])) / sum(rate(foresight_proposals_total[1m]))",
+     "refId": "A"
+    }
+   ]
+  },
+  {
+   "type": "timeseries",
+   "title": "Explanations",
+   "datasource": {
+    "uid": "prom",
+    "type": "prometheus"
+   },
+   "gridPos": {
+    "h": 9,
+    "w": 12,
+    "x": 12,
+    "y": 9
+   },
+   "targets": [
+    {
+     "expr": "sum by (status) (increase(foresight_traces_total[5m]))",
+     "refId": "A"
+    }
+   ]
+  }
+ ]
+}

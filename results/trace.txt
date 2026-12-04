@@ -1,0 +1,4 @@
+one notice  status=found              rate=1.00 found=[[8]] want=[8] exact=true calls=56 38s err=<nil>
+fragments   status=found              rate=1.00 found=[[3 9 8]] want=[8 9] exact=false calls=100 95s err=<nil>
+duplicates  status=found              rate=1.00 found=[[8] [10]] want=[8 9 10] exact=false calls=76 61s err=<nil>
+amount      status=found              rate=1.00 found=[[8]] want=[8] exact=true calls=60 47s err=<nil>

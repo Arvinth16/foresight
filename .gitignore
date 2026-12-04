@@ -1,0 +1,12 @@
+bin/
+node_modules/
+dist/
+.env
+results/tmp/
+*.key
+*.pem
+.DS_Store
+config/clients.json
+.venv/
+src/sandbox/tool.wasm
+config/local/

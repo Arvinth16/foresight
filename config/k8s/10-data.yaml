@@ -1,0 +1,83 @@
+apiVersion: v1
+kind: Service
+metadata: {name: mongo, namespace: foresight-data}
+spec: {clusterIP: None, publishNotReadyAddresses: true, selector: {app: mongo}, ports: [{port: 27017}]}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: mongo, namespace: foresight-data}
+spec:
+  serviceName: mongo
+  replicas: 3
+  podManagementPolicy: Parallel
+  selector: {matchLabels: {app: mongo}}
+  template:
+    metadata: {labels: {app: mongo}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {runAsUser: 999, runAsGroup: 999, fsGroup: 999, runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: mongo
+          image: mongo:8
+          imagePullPolicy: Never
+          command: [bash, -c]
+          args: ["rm -f /tmp/kf && cp /s/mongo.keyfile /tmp/kf && chmod 400 /tmp/kf && exec mongod --replSet rs0 --bind_ip_all --keyFile /tmp/kf --tlsMode requireTLS --tlsCertificateKeyFile /s/mongo.pem --tlsCAFile /s/ca.crt --tlsAllowConnectionsWithoutCertificates --wiredTigerCacheSizeGB 0.25"]
+          ports: [{containerPort: 27017}]
+          resources: {limits: {memory: 600Mi}, requests: {memory: 200Mi, cpu: 50m}}
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          volumeMounts: [{name: data, mountPath: /data/db}, {name: s, mountPath: /s, readOnly: true}, {name: tmp, mountPath: /tmp}]
+      volumes: [{name: s, secret: {secretName: mongo, defaultMode: 0440}}, {name: tmp, emptyDir: {}}]
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 2Gi}}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: redis, namespace: foresight-data}
+spec:
+  selector: {matchLabels: {app: redis}}
+  template:
+    metadata: {labels: {app: redis}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {runAsUser: 999, runAsGroup: 999, fsGroup: 999, runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - {name: redis, image: "redis:8-alpine", imagePullPolicy: Never, command: [redis-server, /s/redis.conf], ports: [{containerPort: 6379}], resources: {limits: {memory: 128Mi}}, securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}, volumeMounts: [{name: s, mountPath: /s, readOnly: true}]}
+      volumes: [{name: s, secret: {secretName: redis, defaultMode: 0440}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: redis, namespace: foresight-data}
+spec: {selector: {app: redis}, ports: [{port: 6379}]}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: backups, namespace: foresight-data}
+spec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 2Gi}}}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata: {name: backup, namespace: foresight-data}
+spec:
+  schedule: "0 2 * * *"
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        metadata: {labels: {app: backup}}
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext: {runAsUser: 999, fsGroup: 999, runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
+          containers:
+            - name: backup
+              image: mongo:8
+              imagePullPolicy: Never
+              command: [bash, -c, 'set -o pipefail; mongodump --config /s/backup.yaml --gzip --archive=/b/$(date +%Y%m%dT%H%M%S).gz && ls -1t /b/*.gz | tail -n +15 | xargs -r rm --']
+              securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+              volumeMounts: [{name: b, mountPath: /b}, {name: s, mountPath: /s, readOnly: true}]
+          volumes: [{name: b, persistentVolumeClaim: {claimName: backups}}, {name: s, secret: {secretName: backup, defaultMode: 0440}}]

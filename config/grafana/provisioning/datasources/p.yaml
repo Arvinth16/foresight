@@ -1,0 +1,2 @@
+apiVersion: 1
+datasources: [{name: Prometheus, uid: prom, type: prometheus, access: proxy, url: "http://foresight-control-plane:30097", isDefault: true}]

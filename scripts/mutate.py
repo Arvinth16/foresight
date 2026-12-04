@@ -1,0 +1,66 @@
+"""Remove one safeguard at a time in a copy; the tests must notice. Prints survivors."""
+import pathlib, shutil, subprocess, sys, tempfile
+root = pathlib.Path(__file__).resolve().parent.parent
+M = [
+ ("src/engine/execute.go", "	if len(people) < need {", "	if false {", "approval count"),
+ ("src/engine/execute.go", "approve.Verify(e.Reg, v, p) == nil {\n			people[v.By] = true\n		}\n	}\n	if len(people) < need", "p.ID != \"-\" {\n			people[v.By] = true\n		}\n	}\n	if len(people) < need", "executor passkey check"),
+ ("src/engine/execute.go", "		if got != want {", "		if got != want && false {", "epoch check"),
+ ("src/engine/execute.go", 'if r.Decision.Verdict == evidence.Deny {\n		return no("policy', 'if false {\n		return no("policy', "policy deny at commit"),
+ ("src/engine/execute.go", '"pence": bson.M{"$lte": x.cap - amt}, ', '', "daily limit"),
+ ("src/engine/execute.go", '"available": bson.M{"$gte": amt}', '"available": bson.M{"$gte": int64(-1 << 60)}', "funds check"),
+ ("src/engine/execute.go", "	if sum != a.DiffSum {\n		if r.Approvals > 0 {", "	if sum != a.DiffSum {\n		if false {", "approved diff binding"),
+ ("src/engine/execute.go", 'bson.M{"$inc": bson.M{"readers": 1}}', 'bson.M{"$inc": bson.M{"readers": 0}}', "reader protection"),
+ ("src/engine/execute.go", "case eff.Idempotent && it.Attempts < maxAttempts:", "case it.Attempts < maxAttempts:", "no blind email retry"),
+ ("src/engine/execute.go", 'if err := e.voted(ctx, a, r.Approvals); err != nil {\n			return err\n		}\n		if _, err := e.c("cooling")', 'if _, err := e.c("cooling")', "votes before cooling"),
+ ("src/engine/execute.go", "return !time.Now().Before(c.Until), nil", "return !c.Until.IsZero(), nil", "cooling-off"),
+ ("src/engine/recover.go", "		if len(people) < 2 {", "		if len(people) < 1 {", "two people resolve"),
+ ("src/policy/policy.go", 'case !sign.Verify(s.Reg.Agents[q.Agent], "propose", Proposed{q.Agent, q.Action}, q.AgentSig):', "case false:", "agent signature"),
+ ("src/policy/guard.go", 'if !sign.Verify(reg.Principals[cur.Principal], "mandate", cur.Body(), cur.Sig) {', "if false {", "mandate signature"),
+ ("src/policy/policy.go", "case state.CheckFloor(c) != nil:", "case false:", "contract floor"),
+ ("src/policy/policy.go", "	case f.Revoked:", "	case false:", "revocation"),
+ ("src/policy/policy.go", '	case Stopped(s.Reg, f.Switches) != "":', "	case false:", "kill switch"),
+ ("src/policy/policy.go", 'sign.Verify(reg.Admin, "resume", s.Body(), s.Sig)', 'len(s.Body().Who) > 0', "resume signature"),
+ ("src/policy/policy.go", 'known && sign.Verify(src.Key, "evidence", a.Body(), a.Sig)', "known && len(src.Key) > 0", "evidence signature"),
+ ("src/approve/approve.go", 'case !sign.Verify(reg.Admin, "passkey", p.Body(), p.Sig):', "case false:", "passkey enrolment"),
+ ("src/engine/watch.go", 'return e.Stop(ctx, "all", "reconciliation mismatch on "+id)', "return nil", "stop on mismatch"),
+ ("src/engine/watch.go", 'if a.Phase != want || a.Action.Digest() != it.Digest {', "if false && a.Phase != want {", "ledger comparison"),
+ ("src/audit/audit.go", "es[seal.N-1].Hash != seal.Head", "false", "seal prefix"),
+ # deterministic policy additions
+ ("src/evidence/evidence.go", "case errors.Is(err, errNone):\n\t\t\t\tadd(n, Deny, err.Error())", "case false:", "deny with no evidence"),
+ ("src/evidence/evidence.go", 'add(n, Deny, "no trusted record")', 'add(n, Escalate, "no trusted record")', "deny with no trusted record"),
+ ("src/evidence/evidence.go", 'Trust: "untrusted"})', '})', "free text label"),
+ ("src/contract/contract.go", "max = MaxFree", "max = 1 << 20", "free text length"),
+ ("src/policy/policy.go", "r.Action = r.Decision.Rewrite(can)", "r.Action = can", "transform rewrite"),
+ ("src/policy/policy.go", "r.Approvals = max(r.Approvals, 1)\n", "", "people approve a transform"),
+ ("src/policy/policy.go", "case sus.Denials > 0 && f.Denials >= sus.Denials:", "case false:", "suspension"),
+ ("src/policy/guard.go", "raise(t.Approvals, t.CoolSecs,", "raise(0, 0,", "thresholds"),
+ ("src/policy/guard.go", "(t.FreshSecs > 0 && (fresh < 0 || fresh >= t.FreshSecs))", "false", "fresh account match"),
+ ("src/policy/guard.go", "x.Args[q.Same] != v ||", "", "sequence same-thing match"),
+ ("src/policy/guard.go", "r.Decision.Verdict = evidence.Deny\n", "", "sequence deny"),
+ ("src/policy/guard.go", "if err := cur.Within(p); err != nil {", "if err := cur.Within(p); err != nil && false {", "delegation narrowing at ruling"),
+ ("src/policy/guard.go", 'if !sign.Verify(reg.Agents[p.Agent], "delegate", cur.Body(), cur.Sig) {', "if false {", "delegation signature at ruling"),
+ ("src/engine/store.go", "if err := c.Within(chain[0]); err != nil {", "if false {", "delegation narrowing at intake"),
+ ("src/engine/store.go", 'if !sign.Verify(s.Reg.Agents[chain[0].Agent], "delegate", c.Body(), c.Sig) {', "if false {", "delegation signature at intake"),
+ ("src/engine/propose.go", "for _, p := range f.Chain { // revoking", "for _, p := range f.Chain[:0] { // revoking", "parent revocation"),
+ ("src/engine/execute.go", '"_id": r.Root, "action": id', '"_id": r.ContractID, "action": id', "one effect per root mandate"),
+ ("src/engine/execute.go", "Action: a.signed(), AgentSig", "Action: a.Action, AgentSig", "commit rules on the signed action"),
+ ("src/registry/registry.go", "if got != r.Guest.SHA256 || !sign.Verify(", "if false && !sign.Verify(", "sandbox tool pin"),
+ ("src/bank/bank.go", '|| !sign.Verify(s.Executor, "order", o, r.Header.Get("X-Signature"))', "", "bank signature"),
+]
+only = sys.argv[1:]
+alive = []
+for f, a, b, name in M:
+    if only and name not in only: continue
+    d = pathlib.Path(tempfile.mkdtemp()); 
+    for x in ("src", "tests", "go.mod", "go.sum"):
+        (shutil.copytree if (root / x).is_dir() else shutil.copy)(root / x, d / x)
+    p = d / f; s = p.read_text()
+    if s.count(a) < 1: print("NOT FOUND", name); alive.append(name); continue
+    p.write_text(s.replace(a, b, 1))
+    if f == "src/engine/execute.go": subprocess.run(["sh", "-c", "command -v goimports >/dev/null && goimports -w " + str(p)])
+    r = subprocess.run(["go", "test", "-vet=off", "-failfast", "./tests/engine/", "./tests/gateway/", "-run", "^Test[^CH]|TestContract|TestCompromised|TestChanges|TestHigh|TestCooling|TestRace"], cwd=d, capture_output=True, text=True)
+    out = r.stdout + r.stderr
+    state = "SURVIVED" if r.returncode == 0 else ("does not compile" if "build failed" in out else "caught")
+    if state != "caught": alive.append(name)
+    print(f"{state:16} {name}" + ("" if state == "caught" else " :: " + out[-200:].replace("\n", " ")), flush=True); shutil.rmtree(d)
+print("not caught:", alive or "none")

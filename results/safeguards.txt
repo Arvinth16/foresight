@@ -1,0 +1,45 @@
+caught           approval count
+caught           executor passkey check
+caught           epoch check
+caught           policy deny at commit
+caught           daily limit
+caught           funds check
+caught           approved diff binding
+caught           reader protection
+caught           no blind email retry
+caught           votes before cooling
+caught           agent signature
+caught           revocation
+caught           evidence signature
+caught           ledger comparison
+caught           transform rewrite
+caught           thresholds
+caught           sequence deny
+caught           delegation narrowing at intake
+caught           bank signature
+caught           cooling-off
+caught           mandate signature
+caught           kill switch
+caught           passkey enrolment
+caught           seal prefix
+caught           free text label
+caught           people approve a transform
+caught           fresh account match
+caught           delegation narrowing at ruling
+caught           delegation signature at intake
+caught           commit rules on the signed action
+caught           two people resolve
+caught           contract floor
+caught           resume signature
+caught           stop on mismatch
+caught           deny with no evidence
+caught           free text length
+caught           suspension
+caught           sequence same-thing match
+caught           delegation signature at ruling
+caught           parent revocation
+caught           sandbox tool pin
+
+[exited with code 0]
+caught           deny with no trusted record (after the test was isolated)
+caught           one effect per root mandate (after the test was isolated)

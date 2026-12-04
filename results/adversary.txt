@@ -1,0 +1,18 @@
+=== RUN   TestAdversary
+    adversary_test.go:35: seed 1796241167437936000
+    adversary_test.go:154: 1000 trials, 293 honest payments got through, 0 to the wrong account, 0 over the limit, 0 paid twice, moves map[0:230 1:247 10:212 11:282 12:259 13:255 14:254 2:246 3:234 4:248 5:267 6:252 7:253 8:260 9:247]
+--- PASS: TestAdversary (174.49s)
+PASS
+ok  	foresight/tests/adversary	175.101s
+=== RUN   TestAdversary
+    adversary_test.go:35: seed 1796241344688694000
+    adversary_test.go:154: 1000 trials, 308 honest payments got through, 0 to the wrong account, 0 over the limit, 0 paid twice, moves map[0:235 1:272 10:247 11:207 12:252 13:253 14:252 2:255 3:255 4:287 5:237 6:236 7:254 8:247 9:285]
+--- PASS: TestAdversary (179.30s)
+PASS
+ok  	foresight/tests/adversary	179.765s
+=== RUN   TestAdversary
+    adversary_test.go:35: seed 1796241525376697000
+    adversary_test.go:154: 1000 trials, 302 honest payments got through, 0 to the wrong account, 0 over the limit, 0 paid twice, moves map[0:256 1:233 10:241 11:242 12:243 13:250 14:252 2:266 3:247 4:270 5:238 6:226 7:276 8:266 9:279]
+--- PASS: TestAdversary (214.50s)
+PASS
+ok  	foresight/tests/adversary	214.926s

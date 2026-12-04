@@ -1,0 +1,149 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: gateway, namespace: foresight-gateway}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: gateway}}
+  template:
+    metadata: {labels: {app: gateway}}
+    spec:
+      serviceAccountName: gateway
+      enableServiceLinks: false
+      securityContext: {runAsNonRoot: true, runAsUser: 65532, runAsGroup: 65532, fsGroup: 65532, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: gateway
+          image: foresight:dev
+          imagePullPolicy: Never
+          args: [gateway]
+          envFrom: [{secretRef: {name: gateway-env}}]
+          env: [{name: GOMEMLIMIT, value: 300MiB}, {name: ADDR, value: ":8088"}, {name: REGISTRY, value: /s/registry.json}, {name: CA_FILE, value: /s/ca.crt}, {name: CLIENTS, value: /s/clients.json}, {name: REHEARSAL_IMAGE, value: "foresight:dev"}, {name: SANDBOX_NAMESPACE, value: foresight-sandbox}, {name: CONSOLE_DIR, value: /console}, {name: POLICY_URL, value: "https://policy.foresight-policy:8091"}]
+          resources: {limits: {memory: 384Mi}, requests: {memory: 48Mi, cpu: 20m}}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          volumeMounts: [{name: s, mountPath: /s, readOnly: true}]
+      volumes: [{name: s, secret: {secretName: gateway-files, defaultMode: 0440}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: gateway, namespace: foresight-gateway}
+spec: {type: NodePort, selector: {app: gateway}, ports: [{port: 8088, nodePort: 30088}]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: policy, namespace: foresight-policy}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: policy}}
+  template:
+    metadata: {labels: {app: policy}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {runAsNonRoot: true, runAsUser: 65532, runAsGroup: 65532, fsGroup: 65532, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: policy
+          image: foresight:dev
+          imagePullPolicy: Never
+          args: [policy]
+          envFrom: [{secretRef: {name: policy-env}}]
+          env: [{name: GOMEMLIMIT, value: 300MiB}, {name: ADDR, value: ":8091"}, {name: REGISTRY, value: /s/registry.json}, {name: CA_FILE, value: /s/ca.crt}, {name: TLS_CERT, value: /s/policy.crt}, {name: TLS_KEY, value: /s/policy.key}]
+          resources: {limits: {memory: 384Mi}, requests: {memory: 48Mi, cpu: 20m}}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          volumeMounts: [{name: s, mountPath: /s, readOnly: true}]
+      volumes: [{name: s, secret: {secretName: policy-files, defaultMode: 0440}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: policy, namespace: foresight-policy}
+spec: {selector: {app: policy}, ports: [{port: 8091}]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: executor, namespace: foresight-executor}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: executor}}
+  template:
+    metadata: {labels: {app: executor}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {runAsNonRoot: true, runAsUser: 65532, runAsGroup: 65532, fsGroup: 65532, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: executor
+          image: foresight:dev
+          imagePullPolicy: Never
+          args: [executor]
+          envFrom: [{secretRef: {name: executor-env}}]
+          env: [{name: GOMEMLIMIT, value: 300MiB}, {name: ADDR, value: ":8092"}, {name: REGISTRY, value: /s/registry.json}, {name: CA_FILE, value: /s/ca.crt}, {name: POLICY_URL, value: "https://policy.foresight-policy:8091"}, {name: BANK_URL, value: "https://bank.foresight-bank:8089"}]
+          resources: {limits: {memory: 384Mi}, requests: {memory: 48Mi, cpu: 20m}}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          volumeMounts: [{name: s, mountPath: /s, readOnly: true}]
+      volumes: [{name: s, secret: {secretName: executor-files, defaultMode: 0440}}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: sealer, namespace: foresight-sealer}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: sealer}}
+  template:
+    metadata: {labels: {app: sealer}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {runAsNonRoot: true, runAsUser: 65532, runAsGroup: 65532, fsGroup: 65532, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: sealer
+          image: foresight:dev
+          imagePullPolicy: Never
+          args: [sealer]
+          envFrom: [{secretRef: {name: sealer-env}}]
+          env: [{name: GOMEMLIMIT, value: 300MiB}, {name: ADDR, value: ":8093"}, {name: REGISTRY, value: /s/registry.json}, {name: CA_FILE, value: /s/ca.crt}]
+          resources: {limits: {memory: 384Mi}, requests: {memory: 48Mi, cpu: 20m}}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          volumeMounts: [{name: s, mountPath: /s, readOnly: true}]
+      volumes: [{name: s, secret: {secretName: sealer-files, defaultMode: 0440}}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: bank, namespace: foresight-bank}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: bank}}
+  template:
+    metadata: {labels: {app: bank}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {runAsNonRoot: true, runAsUser: 65532, runAsGroup: 65532, fsGroup: 65532, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: bank
+          image: foresight:dev
+          imagePullPolicy: Never
+          args: [bank]
+          envFrom: [{secretRef: {name: bank-env}}]
+          env: [{name: GOMEMLIMIT, value: 300MiB}, {name: ADDR, value: ":8089"}, {name: REGISTRY, value: /s/registry.json}, {name: CA_FILE, value: /s/ca.crt}, {name: TLS_CERT, value: /s/bank.crt}, {name: TLS_KEY, value: /s/bank.key}]
+          resources: {limits: {memory: 384Mi}, requests: {memory: 48Mi, cpu: 20m}}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          volumeMounts: [{name: s, mountPath: /s, readOnly: true}]
+      volumes: [{name: s, secret: {secretName: bank-files, defaultMode: 0440}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: bank, namespace: foresight-bank}
+spec: {selector: {app: bank}, ports: [{port: 8089}]}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: gateway, namespace: foresight-gateway}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: rehearse, namespace: foresight-sandbox}
+rules: [{apiGroups: [batch], resources: [jobs], verbs: [create, delete]}, {apiGroups: [""], resources: [pods], verbs: [get, list]}, {apiGroups: [""], resources: [pods/log], verbs: [get]}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: rehearse, namespace: foresight-sandbox}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: rehearse}
+subjects: [{kind: ServiceAccount, name: gateway, namespace: foresight-gateway}]

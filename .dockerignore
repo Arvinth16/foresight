@@ -1,0 +1,9 @@
+.git
+console/node_modules
+console/src
+.env
+config/clients.json
+results
+config/local
+.venv
+bin/foresight
