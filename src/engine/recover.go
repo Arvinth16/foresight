@@ -15,6 +15,7 @@ import (
 // Sweep recovers work left by crashed workers, starts anything due, and closes resolved unknowns.
 // Anything already decided is recovered from the executor's own intents, never from the shared record.
 func (e *Executor) Sweep(ctx context.Context) error {
+	admin := e.ApplyAdmin(ctx) // filed changes come through the gateway: a bad one must not stall recovery
 	now := time.Now()
 	lim := options.Find().SetLimit(500)
 	stale, err := many[Action](ctx, e.c("actions"), bson.M{"phase": Proposed, "created_at": bson.M{"$lte": now.Add(-2 * time.Minute)}}, lim)
@@ -36,7 +37,7 @@ func (e *Executor) Sweep(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return errors.Join(first, each(e.Workers, open, func(it Intent) error {
+	return errors.Join(admin, first, each(e.Workers, open, func(it Intent) error {
 		if it.State == "parked" {
 			return e.resolve(ctx, it)
 		}

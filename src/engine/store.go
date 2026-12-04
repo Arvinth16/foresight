@@ -86,7 +86,7 @@ func Open(ctx context.Context, uri, db string, reg *registry.Registry, extra ...
 
 // Indexes is run by the owner account, not by services.
 func (s *Store) Indexes(ctx context.Context) error {
-	for _, c := range []string{"actions", "audit", "contracts", "revoked", "stops", "epochs", "evidence", "anchors", "passkeys", "records", "funds", "spend", "uses", "cooling", "intents", "documents", "served", "incidents"} {
+	for _, c := range []string{"actions", "audit", "contracts", "revoked", "stops", "epochs", "evidence", "anchors", "passkeys", "records", "funds", "spend", "uses", "cooling", "intents", "documents", "served", "incidents", "deposits", "record_puts", "applied"} {
 		if err := s.DB.CreateCollection(ctx, c); err != nil && !exists(err) {
 			return err
 		}
@@ -347,16 +347,6 @@ func (s *Store) Passkeys(ctx context.Context, user string) ([]approve.Passkey, e
 	return many[approve.Passkey](ctx, s.c("passkeys"), bson.M{"user": user}, options.Find().SetLimit(20))
 }
 
-// PutRecord is the only way to change a business record outside an action. A record in use refuses.
-func (s *Store) PutRecord(ctx context.Context, id string, data map[string]string) error {
-	_, err := s.c("records").UpdateOne(ctx, bson.M{"_id": id, "lock": bson.M{"$exists": false}, "readers": bson.M{"$not": bson.M{"$gt": 0}}},
-		bson.M{"$set": bson.M{"data": data}, "$inc": bson.M{"v": 1}}, options.UpdateOne().SetUpsert(true))
-	if mongo.IsDuplicateKeyError(err) {
-		return ErrConflict
-	}
-	return err
-}
-
 func (s *Store) Record(ctx context.Context, id string) (state.Record, error) {
 	return one[state.Record](ctx, s.c("records"), id)
 }
@@ -365,11 +355,6 @@ type Fund struct {
 	ID        string `json:"id" bson:"_id"`
 	Available int64  `json:"available" bson:"available"`
 	Held      int64  `json:"held" bson:"held"`
-}
-
-func (s *Store) AddFunds(ctx context.Context, id string, pence int64) error {
-	_, err := s.c("funds").UpdateOne(ctx, bson.M{"_id": id}, bson.M{"$inc": bson.M{"available": pence, "held": int64(0)}}, options.UpdateOne().SetUpsert(true))
-	return err
 }
 
 func (s *Store) Fund(ctx context.Context, id string) (Fund, error) {

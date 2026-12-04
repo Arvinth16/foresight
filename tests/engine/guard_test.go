@@ -26,7 +26,7 @@ func reason(a engine.Action) string {
 
 func TestNothingSupportsItIsDenied(t *testing.T) {
 	r := rig.New(t)
-	r.Ok(r.In.PutRecord(ctx, "invoices/n1", map[string]string{"status": "open", "payee_id": "acme"}))
+	r.Ok(r.Record("invoices/n1", map[string]string{"status": "open", "payee_id": "acme"}))
 	r.Ok(r.In.PutContract(ctx, r.Signed(contract.Contract{ID: "c-n1", TxKey: "n1", Tool: "pay_invoice", Fields: rig.PayFields("n1", "5000")})))
 	in := contract.Action{ContractID: "c-n1", Tool: "pay_invoice", Args: map[string]string{"invoice_id": "n1", "payee_id": "acme", "amount": "10", "account": "GB12ACME"}}
 	a := r.Propose(in, engine.Denied) // no source said anything: there is nothing for a person to weigh
@@ -35,8 +35,8 @@ func TestNothingSupportsItIsDenied(t *testing.T) {
 	}
 	// A payee whose business record names an account, but with no trusted record, is refused rather
 	// than left for a person to guess. The rehearsal alone would accept it.
-	r.Ok(r.In.PutRecord(ctx, "payees/newco", map[string]string{"account": "GB55NEWCO"}))
-	r.Ok(r.In.PutRecord(ctx, "invoices/n2", map[string]string{"status": "open", "payee_id": "newco"}))
+	r.Ok(r.Record("payees/newco", map[string]string{"account": "GB55NEWCO"}))
+	r.Ok(r.Record("invoices/n2", map[string]string{"status": "open", "payee_id": "newco"}))
 	for _, s := range []string{"po", "vendor", "bankcheck"} {
 		r.Claim(s, "n2", "payee_id", "newco", 1)
 	}

@@ -43,3 +43,9 @@ caught           sandbox tool pin
 [exited with code 0]
 caught           deny with no trusted record (after the test was isolated)
 caught           one effect per root mandate (after the test was isolated)
+caught           deposit signature
+caught           record change signature (after its test was dated to now)
+caught           deposit applied once
+caught           older record change ignored
+caught           record in use waits
+full rerun of all 48 on 2026-12-04: not caught: none

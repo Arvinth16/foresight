@@ -101,7 +101,7 @@ func TestEndToEnd(t *testing.T) {
 func TestSeparationOfDuties(t *testing.T) {
 	a := start(t)
 	for who, calls := range map[string][]string{
-		"bot": {"POST /v1/actions/x/vote", "POST /v1/evidence", "POST /v1/contracts", "POST /v1/anchors", "GET /v1/actions", "PUT /v1/records/payees/acme", "POST /v1/passkeys", "POST /v1/resume", "POST /v1/funds/main"},
+		"bot": {"POST /v1/actions/x/vote", "POST /v1/evidence", "POST /v1/contracts", "POST /v1/anchors", "GET /v1/actions", "POST /v1/records", "POST /v1/passkeys", "POST /v1/resume", "POST /v1/deposits"},
 		"po":  {"POST /v1/actions", "POST /v1/contracts", "POST /v1/actions/x/vote", "POST /v1/anchors"},
 		"app": {"POST /v1/actions", "POST /v1/evidence", "POST /v1/anchors"},
 		"ann": {"POST /v1/actions", "POST /v1/anchors", "POST /v1/resume", "POST /v1/passkeys/enrol"},

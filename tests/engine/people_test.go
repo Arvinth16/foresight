@@ -123,7 +123,7 @@ func TestApprovalDoesNotSurviveDrift(t *testing.T) {
 	a := risky(r, "i1")
 	r.Ok(r.Vote("ann", a, "approve"))
 	r.Ok(r.Vote("ben", a, "approve"))
-	r.Ok(r.In.PutRecord(ctx, "invoices/i1", map[string]string{"status": "open", "payee_id": "acme", "paid": "1"}))
+	r.Ok(r.Record("invoices/i1", map[string]string{"status": "open", "payee_id": "acme", "paid": "1"}))
 	r.Ok(r.Ex.Dispatch(ctx, a.ID))
 	n := r.Phase(a.ID, engine.Held)
 	if len(n.Votes) != 0 || r.Bank.Count() != 0 {

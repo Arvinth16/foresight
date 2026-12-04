@@ -28,7 +28,7 @@ services (each has its own credentials):
   init-db    create indexes (owner account)
 offline:
   keys <dir>                       create every key and the registry
-  sign <kind> <seed-file> <json>   sign a mandate, evidence, anchor or passkey
+  sign <kind> <seed-file> <json>   sign a mandate, evidence, anchor, passkey, deposit or record
   pin-guest <admin-seed> <registry> sign this build's sandbox tool into the registry
   hash <secret>                    print a client secret's hash
 client (FORESIGHT_URL, FORESIGHT_CLIENT, FORESIGHT_SECRET):

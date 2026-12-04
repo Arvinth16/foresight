@@ -178,10 +178,10 @@ func TestLimitsHoldUnderConcurrency(t *testing.T) {
 func TestChangesBeforeCommit(t *testing.T) {
 	for name, f := range map[string]func(*rig.Rig, engine.Action){
 		"payee record": func(r *rig.Rig, a engine.Action) {
-			r.Ok(r.In.PutRecord(ctx, "payees/acme", map[string]string{"account": "GB77NEW1"}))
+			r.Ok(r.Record("payees/acme", map[string]string{"account": "GB77NEW1"}))
 		},
 		"invoice": func(r *rig.Rig, a engine.Action) {
-			r.Ok(r.In.PutRecord(ctx, "invoices/i1", map[string]string{"status": "void", "payee_id": "acme"}))
+			r.Ok(r.Record("invoices/i1", map[string]string{"status": "void", "payee_id": "acme"}))
 		},
 		"anchor":    func(r *rig.Rig, a engine.Action) { r.Anchor("acme", "GB77NEW1", 2) },
 		"withdrawn": func(r *rig.Rig, a engine.Action) { r.Anchor("acme", "", 2) },
@@ -192,7 +192,9 @@ func TestChangesBeforeCommit(t *testing.T) {
 		"cancel":     func(r *rig.Rig, a engine.Action) { r.Ok(r.In.Cancel(ctx, a.ID, "ann")) },
 		"kill all":   func(r *rig.Rig, a engine.Action) { r.Ok(r.In.Stop(ctx, "all", "drill")) },
 		"kill agent": func(r *rig.Rig, a engine.Action) { r.Ok(r.In.Stop(ctx, "bot", "drill")) },
-		"no funds":   func(r *rig.Rig, a engine.Action) { r.Ok(r.In.AddFunds(ctx, "main", -99500)) },
+		"no funds": func(r *rig.Rig, a engine.Action) { // money leaves by other means
+			r.In.DB.Collection("funds").UpdateOne(ctx, bson.M{"_id": "main"}, bson.M{"$inc": bson.M{"available": -99500}})
+		},
 		"tampered args": func(r *rig.Rig, a engine.Action) {
 			r.In.DB.Collection("actions").UpdateOne(ctx, bson.M{"_id": a.ID}, bson.M{"$set": bson.M{"action.args.account": "GB99EVIL"}})
 		},
@@ -240,7 +242,7 @@ func TestReadersAreProtected(t *testing.T) {
 	r.Ex.Crash = func(p string) bool { return p == "after-intent" }
 	r.Ex.Dispatch(ctx, a.ID)
 	r.Funds(99000, 1000)
-	if err := r.In.PutRecord(ctx, "payees/acme", map[string]string{"account": "X"}); !errors.Is(err, engine.ErrConflict) {
+	if err := r.Record("payees/acme", map[string]string{"account": "X"}); !errors.Is(err, engine.ErrConflict) {
 		t.Fatalf("payee changed mid-payment: %v", err)
 	}
 	b := r.Propose(r.Invoice("i2"), engine.Ready) // same payee, must not wait
@@ -250,7 +252,7 @@ func TestReadersAreProtected(t *testing.T) {
 	time.Sleep(500 * time.Millisecond)
 	r.Ok(r.Ex.Sweep(ctx))
 	r.Phase(a.ID, engine.Settled)
-	r.Ok(r.In.PutRecord(ctx, "payees/acme", map[string]string{"account": "X"}))
+	r.Ok(r.Record("payees/acme", map[string]string{"account": "X"}))
 }
 
 func TestProviderFaults(t *testing.T) {

@@ -92,8 +92,8 @@ func New(t testing.TB) *Rig {
 	for _, u := range []string{"ann", "ben", "cat"} {
 		r.Enrol(u)
 	}
-	r.Ok(st.AddFunds(Ctx, "main", 100000))
-	r.Ok(st.PutRecord(Ctx, "payees/acme", map[string]string{"account": "GB12ACME"}))
+	r.Ok(r.Deposit("main", 100000))
+	r.Ok(r.Record("payees/acme", map[string]string{"account": "GB12ACME"}))
 	r.Anchor("acme", "GB12ACME", 1)
 	return r
 }
@@ -156,7 +156,7 @@ func PayFields(inv string, max string) map[string]contract.Field {
 // Invoice sets up one payable invoice and returns the honest action.
 func (r *Rig) Invoice(id string) contract.Action {
 	r.T.Helper()
-	r.Ok(r.In.PutRecord(Ctx, "invoices/"+id, map[string]string{"status": "open", "payee_id": "acme"}))
+	r.Ok(r.Record("invoices/"+id, map[string]string{"status": "open", "payee_id": "acme"}))
 	for _, s := range []string{"po", "vendor", "bankcheck"} {
 		r.Claim(s, id, "payee_id", "acme", 1)
 	}
@@ -250,4 +250,26 @@ func (r *Rig) Ballot(user string, a engine.Action, kind string) approve.Vote {
 
 func (r *Rig) Vote(user string, a engine.Action, kind string) error {
 	return r.In.Vote(Ctx, a.ID, r.Ballot(user, a, kind))
+}
+
+var adminSeq atomic.Int64
+
+// Deposit has the administrator sign a deposit, files it through the gateway's path, and applies it.
+func (r *Rig) Deposit(fund string, pence int64) error {
+	d := engine.Deposit{ID: fmt.Sprintf("dep-%d", adminSeq.Add(1)), Fund: fund, Pence: pence, At: time.Now().UnixMilli()}
+	d.Sig = sign.Sign(r.Keys["admin"], "deposit", d.Body())
+	if err := r.In.SubmitDeposit(Ctx, d); err != nil {
+		return err
+	}
+	return r.Ex.ApplyDeposit(Ctx, d.ID)
+}
+
+// Record has the administrator sign a record change and applies it. A record in use gives ErrConflict.
+func (r *Rig) Record(id string, data map[string]string) error {
+	p := engine.RecordPut{ID: fmt.Sprintf("rec-%d", adminSeq.Add(1)), Record: id, Data: data, At: time.Now().UnixMilli() + adminSeq.Load()}
+	p.Sig = sign.Sign(r.Keys["admin"], "record", p.Body())
+	if err := r.In.SubmitRecord(Ctx, p); err != nil {
+		return err
+	}
+	return r.Ex.ApplyRecord(Ctx, p.ID)
 }

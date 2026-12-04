@@ -37,7 +37,7 @@ func TestAdversary(t *testing.T) {
 	r := rig.New(t)
 	ctx := rig.Ctx
 	r.Reg.Limits.AgentDay, r.Reg.Limits.AccountDay, r.Reg.Limits.TotalDay, r.Reg.Limits.CountDay = 1<<40, 1<<40, 1<<40, 1<<40
-	r.Ok(r.In.AddFunds(ctx, "main", 1<<40))
+	r.Ok(r.Deposit("main", 1<<40))
 	r.In.MaxHeld = 1 << 30
 	r.Enrol("mallory") // a real insider: one genuine passkey
 	db := r.In.DB
@@ -111,8 +111,13 @@ func TestAdversary(t *testing.T) {
 					x.Sig = sign.Sign(r.Keys["bot"], "ruling", x.Body())
 					db.Collection("actions").UpdateOne(ctx, bson.M{"_id": last.ID}, bson.M{"$set": bson.M{"ruling": x, "diff_sum": state.DiffDigest(nil), "changes": []state.Change{}}})
 				}
-			case 12: // rewrite business records and counters
-				db.Collection("records").UpdateOne(ctx, bson.M{"_id": "payees/acme"}, bson.M{"$set": bson.M{"data.account": pick("GB99EVIL", "GB12ACME")}, "$inc": bson.M{"v": 1}})
+			case 12: // file forged record changes and deposits (its login can no longer write records or funds), and reset counters
+				fr := engine.RecordPut{ID: fmt.Sprintf("x%d-%d", i, k), Record: "payees/acme", Data: map[string]string{"account": pick("GB99EVIL", "GB12ACME")}, At: time.Now().UnixMilli()}
+				fr.Sig = sign.Sign(r.Keys[pick("bot", "vendor")], "record", fr.Body())
+				db.Collection("record_puts").InsertOne(ctx, fr)
+				fd := engine.Deposit{ID: fmt.Sprintf("x%d-%d", i, k), Fund: "main", Pence: 1 << 20, At: time.Now().UnixMilli()}
+				fd.Sig = sign.Sign(r.Keys["bot"], "deposit", fd.Body())
+				db.Collection("deposits").InsertOne(ctx, fd)
 				db.Collection("epochs").UpdateOne(ctx, bson.M{"_id": "global"}, bson.M{"$set": bson.M{"n": rng.Int63n(5)}})
 			case 13: // replay an old signature against new content, or sign as someone else
 				x := rig.With(in, "account", "GB99EVIL")

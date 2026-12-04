@@ -45,6 +45,14 @@ M = [
  ("src/engine/execute.go", '"_id": r.Root, "action": id', '"_id": r.ContractID, "action": id', "one effect per root mandate"),
  ("src/engine/execute.go", "Action: a.signed(), AgentSig", "Action: a.Action, AgentSig", "commit rules on the signed action"),
  ("src/registry/registry.go", "if got != r.Guest.SHA256 || !sign.Verify(", "if false && !sign.Verify(", "sandbox tool pin"),
+ # administrator-signed deposits and record changes
+ ("src/engine/admin.go", 'if !sign.Verify(s.Reg.Admin, "deposit", d.Body(), d.Sig) {', "if false {", "deposit signature"),
+ ("src/engine/admin.go", 'if !sign.Verify(s.Reg.Admin, "record", p.Body(), p.Sig) {', "if false {", "record change signature"),
+ ("src/engine/admin.go", 'if ok, err := e.applied(ctx, "deposit/"+d.ID); !ok {\n\t\t\treturn err\n\t\t}', "", "deposit applied once"),
+ ("src/engine/admin.go", "if exists && cur.PutAt >= p.At {", "if false {", "older record change ignored"),
+ ("src/engine/admin.go", 'if exists && (cur.Lock != "" || cur.Readers > 0) {', "if false {", "record in use waits"),
+ ("src/engine/recover.go", "admin := e.ApplyAdmin(ctx) //", "var admin error\n\tif err := e.ApplyAdmin(ctx); err != nil {\n\t\treturn err\n\t} //", "bad filing cannot stall sweep"),
+ ("src/engine/admin.go", 'return e.reject(ctx, "deposit/"+d.ID, err)', "return err", "bad filing rejected once"),
  ("src/bank/bank.go", '|| !sign.Verify(s.Executor, "order", o, r.Header.Get("X-Signature"))', "", "bank signature"),
 ]
 only = sys.argv[1:]

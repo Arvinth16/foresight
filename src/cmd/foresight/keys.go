@@ -13,6 +13,7 @@ import (
 
 	"foresight/src/approve"
 	"foresight/src/contract"
+	"foresight/src/engine"
 	"foresight/src/evidence"
 	"foresight/src/policy"
 	"foresight/src/registry"
@@ -88,6 +89,16 @@ func signFile(kind, seedFile string, in []byte) error {
 		out = v
 	case "passkey":
 		var v approve.Passkey
+		err = json.Unmarshal(in, &v)
+		v.Sig = sign.Sign(k, kind, v.Body())
+		out = v
+	case "deposit":
+		var v engine.Deposit
+		err = json.Unmarshal(in, &v)
+		v.Sig = sign.Sign(k, kind, v.Body())
+		out = v
+	case "record":
+		var v engine.RecordPut
 		err = json.Unmarshal(in, &v)
 		v.Sig = sign.Sign(k, kind, v.Body())
 		out = v

@@ -90,8 +90,12 @@ func (g *Gateway) Handler() http.Handler {
 		return g.Engine.ServeDocuments(r.Context(), sub, r.PathValue("tx"))
 	})
 	on("POST /v1/anchors", "admin", g.putAnchor)
-	on("PUT /v1/records/{coll}/{id}", "admin", g.putRecord)
-	on("POST /v1/funds/{id}", "admin", g.addFunds)
+	on("POST /v1/records", "admin", g.putRecord)
+	on("POST /v1/deposits", "admin", g.addFunds)
+	on("GET /v1/applied/{kind}/{id}", "admin", func(_ http.ResponseWriter, r *http.Request, _ string) (any, error) {
+		done, why, err := g.Engine.Applied(r.Context(), r.PathValue("kind"), r.PathValue("id"))
+		return map[string]any{"applied": done, "rejected": why}, input(err)
+	})
 	on("POST /v1/passkeys/enrol", "admin", g.enrol)
 	on("POST /v1/stop/{who}", "stop", g.stop)
 	on("POST /v1/resume", "admin", func(_ http.ResponseWriter, r *http.Request, _ string) (any, error) {
@@ -253,23 +257,21 @@ func (g *Gateway) putAnchor(_ http.ResponseWriter, r *http.Request, _ string) (a
 	return ok, input(g.Engine.PutAnchor(r.Context(), a))
 }
 
+// putRecord and addFunds only file administrator-signed changes; the executor applies them.
 func (g *Gateway) putRecord(_ http.ResponseWriter, r *http.Request, _ string) (any, error) {
-	var d map[string]string
-	if err := read(r, &d); err != nil {
+	var p engine.RecordPut
+	if err := read(r, &p); err != nil {
 		return nil, err
 	}
-	return ok, g.Engine.PutRecord(r.Context(), r.PathValue("coll")+"/"+r.PathValue("id"), d)
+	return ok, input(g.Engine.SubmitRecord(r.Context(), p))
 }
 
 func (g *Gateway) addFunds(_ http.ResponseWriter, r *http.Request, _ string) (any, error) {
-	var n int64
-	if err := read(r, &n); err != nil {
+	var d engine.Deposit
+	if err := read(r, &d); err != nil {
 		return nil, err
 	}
-	if n <= 0 {
-		return nil, bad{errors.New("funds can only be added")}
-	}
-	return ok, g.Engine.AddFunds(r.Context(), r.PathValue("id"), n)
+	return ok, input(g.Engine.SubmitDeposit(r.Context(), d))
 }
 
 func (g *Gateway) stop(_ http.ResponseWriter, r *http.Request, sub string) (any, error) {

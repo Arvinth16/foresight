@@ -1,0 +1,5 @@
+    adversary_test.go:35: seed 1796412124688698000
+    adversary_test.go:180: 3000 trials, 870 honest payments got through, 0 to the wrong account, 0 over the limit, 0 paid twice, moves map[0:680 1:689 10:654 11:660 12:652 13:690 14:702 15:681 16:671 2:624 3:646 4:644 5:651 6:621 7:647 8:629 9:701]
+--- PASS: TestAdversary (213.92s)
+PASS
+ok  	foresight/tests/adversary	214.230s

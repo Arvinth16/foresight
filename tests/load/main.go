@@ -65,10 +65,25 @@ func main() {
 	an := evidence.Anchor{Field: "account", Key: "acme", Value: "GB12ACME", Seq: time.Now().UnixMilli(), At: time.Now().Add(-30 * 24 * time.Hour).Unix()}
 	an.Sig = sign.Sign(admin, "anchor", an)
 	die(call("root", "POST", "/v1/anchors", an, nil))
-	die(call("root", "POST", "/v1/funds/main", int64(n+1)*1000, nil))
-	call("root", "PUT", "/v1/records/payees/acme", map[string]string{"account": "GB12ACME"}, nil)
+	// Deposits and record changes are administrator-signed and applied by the executor, not the gateway.
+	var seq atomic.Int64
+	record := func(rec string, data map[string]string) string {
+		p := engine.RecordPut{ID: fmt.Sprintf("%s-r%d", run, seq.Add(1)), Record: rec, Data: data, At: time.Now().UnixMilli()}
+		p.Sig = sign.Sign(admin, "record", p.Body())
+		die(call("root", "POST", "/v1/records", p, nil))
+		return p.ID
+	}
+	dep := engine.Deposit{ID: run + "-d", Fund: "main", Pence: int64(n+1) * 1000, At: time.Now().UnixMilli()}
+	dep.Sig = sign.Sign(admin, "deposit", dep.Body())
+	die(call("root", "POST", "/v1/deposits", dep, nil))
+	record("payees/acme", map[string]string{"account": "GB12ACME"})
+	var mu sync.Mutex
+	filed := []string{}
 	prep := func(id string) {
-		die(call("root", "PUT", "/v1/records/invoices/"+id, map[string]string{"status": "open", "payee_id": "acme"}, nil))
+		r := record("invoices/"+id, map[string]string{"status": "open", "payee_id": "acme"})
+		mu.Lock()
+		filed = append(filed, r)
+		mu.Unlock()
 		for s, k := range keys {
 			a := evidence.Attestation{Source: s, TxKey: id, Field: "payee_id", Value: "acme", Seq: 1, IssuedAt: now, ExpiresAt: now + 86400}
 			a.Sig = sign.Sign(k, "evidence", a)
@@ -87,6 +102,27 @@ func main() {
 	ids := make([]string, n)
 	each(par, n, func(i int) { ids[i] = fmt.Sprintf("i%s-%d", run, i); prep(ids[i]) })
 	prep("x" + run)
+	// wait until the executor has applied every change; it sweeps every few seconds
+	wait := func(kind, id string) {
+		for t := 0; t < 120; t++ {
+			var out struct {
+				Applied  bool
+				Rejected string
+			}
+			if call("root", "GET", "/v1/applied/"+kind+"/"+id, nil, &out) == nil && (out.Applied || out.Rejected != "") {
+				if out.Rejected != "" {
+					die(fmt.Errorf("%s %s was rejected: %s", kind, id, out.Rejected))
+				}
+				return
+			}
+			time.Sleep(500 * time.Millisecond)
+		}
+		die(fmt.Errorf("%s %s was never applied", kind, id))
+	}
+	wait("deposit", dep.ID)
+	for _, id := range filed {
+		wait("record", id)
+	}
 	bad, err := propose("x"+run, "GB99EVIL", "1000")
 	fmt.Println("poisoned account:", bad.Phase, bad.Reason, err)
 	bad, err = propose("x"+run, "GB12ACME", "9999")
