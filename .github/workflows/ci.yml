@@ -12,7 +12,12 @@ jobs:
         with: {go-version-file: go.mod}
       - uses: actions/setup-node@v4
         with: {node-version: 22}
-      - run: docker run -d --name m -p 27117:27017 mongo:8 --replSet rs0 --bind_ip_all && sleep 5 && docker exec m mongosh --quiet --eval 'rs.initiate({_id:"rs0",members:[{_id:0,host:"localhost:27017"}]})'
+      - name: Start a one-node MongoDB replica set
+        run: |
+          docker run -d --name mongo -p 27117:27017 mongo:8 --replSet rs0 --bind_ip_all
+          for i in $(seq 30); do docker exec mongo mongosh --quiet --eval 'db.runCommand({ping:1})' >/dev/null 2>&1 && break; sleep 2; done
+          docker exec mongo mongosh --quiet --eval 'rs.initiate({_id:"rs0",members:[{_id:0,host:"localhost:27017"}]})'
+          for i in $(seq 30); do docker exec mongo mongosh --quiet --eval 'quit(db.hello().isWritablePrimary?0:1)' && break; sleep 2; done
       - run: scripts/build.sh guest
       - run: test -z "$(gofmt -l src tests)" && go vet -composites=false ./...
       - run: go test -vet=off -race -p 1 ./tests/...
