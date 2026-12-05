@@ -77,7 +77,9 @@ spec:
             - name: backup
               image: mongo:8
               imagePullPolicy: Never
-              command: [bash, -c, 'set -o pipefail; mongodump --config /s/backup.yaml --gzip --archive=/b/$(date +%Y%m%dT%H%M%S).gz && ls -1t /b/*.gz | tail -n +15 | xargs -r rm --']
+              # Encrypted to a public key (AES-256-GCM in CMS): the cluster can write backups but never read them.
+              # The private key stays in config/local; scripts/restore_backup.sh decrypts on the operator's machine.
+              command: [bash, -c, 'set -o pipefail; f=/b/$(date +%Y%m%dT%H%M%S).cms; mongodump --config /s/backup.yaml --gzip --archive | openssl cms -encrypt -binary -stream -aes-256-gcm -outform DER -recip /s/backup-recipient.crt > $f.part && mv $f.part $f && ls -1t /b/*.cms | tail -n +15 | xargs -r rm --']
               securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
               volumeMounts: [{name: b, mountPath: /b}, {name: s, mountPath: /s, readOnly: true}]
           volumes: [{name: b, persistentVolumeClaim: {claimName: backups}}, {name: s, secret: {secretName: backup, defaultMode: 0440}}]

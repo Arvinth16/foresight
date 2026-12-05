@@ -2,9 +2,10 @@ package engine
 
 import (
 	"context"
-	"crypto/ed25519"
+	"crypto"
 	"errors"
 	"fmt"
+	"foresight/src/metrics"
 	"maps"
 	"time"
 
@@ -24,7 +25,10 @@ type Incident struct {
 }
 
 func (s *Store) incident(ctx context.Context, kind, action, detail string) error {
-	_, err := s.c("incidents").UpdateOne(ctx, bson.M{"_id": kind + "/" + action}, bson.M{"$setOnInsert": bson.M{"kind": kind, "detail": detail, "at": time.Now().UTC()}}, options.UpdateOne().SetUpsert(true))
+	u, err := s.c("incidents").UpdateOne(ctx, bson.M{"_id": kind + "/" + action}, bson.M{"$setOnInsert": bson.M{"kind": kind, "detail": detail, "at": time.Now().UTC()}}, options.UpdateOne().SetUpsert(true))
+	if err == nil && u.UpsertedCount > 0 {
+		metrics.Incidents.WithLabelValues(kind).Inc()
+	}
 	return err
 }
 
@@ -119,7 +123,7 @@ func (e *Executor) alarm(ctx context.Context, id, why string) error {
 // Sealer signs audit heads with a key no other service holds, into a database only it may write.
 type Sealer struct {
 	*Store
-	Key ed25519.PrivateKey
+	Key crypto.Signer
 }
 
 // Seal signs new heads, but only where the chain still extends what was sealed before.

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"foresight/src/approve"
+	"foresight/src/bank"
 	"foresight/src/state"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -67,7 +68,7 @@ func (e *Executor) resolve(ctx context.Context, it Intent) error {
 			if v.Statement.Kind != kind || v.Statement.Action != it.ID || v.Statement.Digest != it.Digest || v.Statement.DiffSum != it.DiffSum {
 				continue
 			}
-			p, err := one[approve.Passkey](ctx, e.c("passkeys"), v.Cred)
+			p, err := e.enrolled(ctx, v)
 			if err == nil && approve.Verify(e.Reg, v, p) == nil {
 				people[v.By] = true
 			}
@@ -77,6 +78,12 @@ func (e *Executor) resolve(ctx context.Context, it Intent) error {
 		}
 		if kind == "happened" {
 			return e.settle(ctx, it, Unknown, "two people")
+		}
+		// "It never arrived" gives the money back, which is only safe once no order still in flight can
+		// be accepted: the last send was before the lease ended, and the bank refuses orders older than
+		// MaxOrderAge (twice that allows for the two clocks disagreeing). Found with tla/Commit.tla.
+		if time.Now().Before(it.Lease.Add(2 * bank.MaxOrderAge)) {
+			return nil // a later sweep releases it
 		}
 		return e.release(ctx, it, Unknown, "two people confirmed it was not delivered", "two people")
 	}

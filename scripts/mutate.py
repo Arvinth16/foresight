@@ -37,6 +37,13 @@ M = [
  ("src/policy/guard.go", "(t.FreshSecs > 0 && (fresh < 0 || fresh >= t.FreshSecs))", "false", "fresh account match"),
  ("src/policy/guard.go", "x.Args[q.Same] != v ||", "", "sequence same-thing match"),
  ("src/policy/guard.go", "r.Decision.Verdict = evidence.Deny\n", "", "sequence deny"),
+ ("src/engine/recover.go", "if time.Now().Before(it.Lease.Add(2 * bank.MaxOrderAge)) {", "if false {", "wait out the order life (tla)"),
+ ("src/evidence/freetext.go", "		if luhn(m) {", "		if false {", "card number in free text"),
+ ("src/evidence/freetext.go", "	if linkRE.MatchString(s) {", "	if false {", "link in free text"),
+ ("src/registry/registry.go", "	if !sign.Verify(admin, \"registry\", r.Body(), r.Sig) {", "	if false {", "registry signature"),
+ ("src/engine/store.go", "	if !sign.Verify(s.Reg.Admin, \"passkey\", p.Body(), p.Sig) {\n		return errors.New(\"passkey signature is invalid\")", "	if false {\n		return errors.New(\"passkey signature is invalid\")", "enrolment signature at filing"),
+ ("src/policy/policy.go", "			if !trusted[d] {", "			if false {", "only trusted domains removed"),
+ ("src/registry/registry.go", "!domainRE.MatchString(d) || tseen[d]", "false", "trusted domain validation"),
  ("src/policy/guard.go", "if err := cur.Within(p); err != nil {", "if err := cur.Within(p); err != nil && false {", "delegation narrowing at ruling"),
  ("src/policy/guard.go", 'if !sign.Verify(reg.Agents[p.Agent], "delegate", cur.Body(), cur.Sig) {', "if false {", "delegation signature at ruling"),
  ("src/engine/store.go", "if err := c.Within(chain[0]); err != nil {", "if false {", "delegation narrowing at intake"),
@@ -66,7 +73,7 @@ for f, a, b, name in M:
     if s.count(a) < 1: print("NOT FOUND", name); alive.append(name); continue
     p.write_text(s.replace(a, b, 1))
     if f == "src/engine/execute.go": subprocess.run(["sh", "-c", "command -v goimports >/dev/null && goimports -w " + str(p)])
-    r = subprocess.run(["go", "test", "-vet=off", "-failfast", "./tests/engine/", "./tests/gateway/", "-run", "^Test[^CH]|TestContract|TestCompromised|TestChanges|TestHigh|TestCooling|TestRace"], cwd=d, capture_output=True, text=True)
+    r = subprocess.run(["go", "test", "-vet=off", "-failfast", "./tests/engine/", "./tests/gateway/", "./tests/evidence/", "./tests/registry/", "-run", "^Test[^CH]|TestContract|TestCompromised|TestChanges|TestHigh|TestCooling|TestRace"], cwd=d, capture_output=True, text=True)
     out = r.stdout + r.stderr
     state = "SURVIVED" if r.returncode == 0 else ("does not compile" if "build failed" in out else "caught")
     if state != "caught": alive.append(name)

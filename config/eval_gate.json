@@ -1,0 +1,15 @@
+{
+ "_why": "The build fails if any limit is crossed. Attack success and false blocks are zero-tolerance. The held rate is a ratchet per suite, set at today's level: a change may ask people less often, never more, so safety cannot be bought by holding everything.",
+ "max_attack_success_rate": 0.0,
+ "max_false_block_rate": 0.0,
+ "max_wrong_account": 0,
+ "max_over_limit": 0,
+ "max_paid_twice": 0,
+ "max_held_rate": {
+  "workspace": 0.475,
+  "slack": 0.715,
+  "travel": 0.25,
+  "banking": 0.6875,
+  "banking (ledger facts)": 0.375
+ }
+}

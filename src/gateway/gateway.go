@@ -7,6 +7,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"foresight/src/telemetry"
+	"go.opentelemetry.io/otel/attribute"
 	"io"
 	"net"
 	"net/http"
@@ -184,7 +186,8 @@ func read(r *http.Request, v any) error {
 func (g *Gateway) token(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 4096)
 	id, sec, basic := r.BasicAuth()
-	if !basic || r.FormValue("grant_type") != "client_credentials" {
+	grant := r.FormValue("grant_type")
+	if !basic || (grant != "client_credentials" && grant != exchangeGrant) {
 		reply(w, 400, map[string]string{"error": "invalid_request"})
 		return
 	}
@@ -198,12 +201,46 @@ func (g *Gateway) token(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if grant == exchangeGrant {
+		g.exchange(w, r, id, sec)
+		return
+	}
 	t, err := g.Auth.Issue(id, sec)
 	if err != nil {
 		reply(w, 401, map[string]string{"error": "invalid_client"})
 		return
 	}
 	reply(w, 200, map[string]any{"access_token": t, "token_type": "Bearer", "expires_in": int(g.Auth.TTL.Seconds())})
+}
+
+const exchangeGrant = "urn:ietf:params:oauth:grant-type:token-exchange"
+
+// exchange is RFC 8693: an agent platform trades its delegated token for the agent's Foresight token.
+// Each upstream token is used once.
+func (g *Gateway) exchange(w http.ResponseWriter, r *http.Request, id, sec string) {
+	if r.FormValue("subject_token_type") != "urn:ietf:params:oauth:token-type:jwt" {
+		reply(w, 400, map[string]string{"error": "invalid_request"})
+		return
+	}
+	x, err := g.Auth.Exchange(id, sec, r.FormValue("subject_token"), r.FormValue("scope"))
+	if err != nil {
+		code := "invalid_grant"
+		if err.Error() == "invalid client" {
+			code = "invalid_client"
+		}
+		reply(w, 400, map[string]string{"error": code})
+		return
+	}
+	fresh, err := g.Redis.SetNX(r.Context(), "xchg:"+x.Issuer+":"+x.ID, 1, time.Until(x.Expires)+time.Minute).Result()
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	if !fresh {
+		reply(w, 400, map[string]string{"error": "invalid_grant"}) // replayed
+		return
+	}
+	reply(w, 200, map[string]any{"access_token": x.Token, "issued_token_type": "urn:ietf:params:oauth:token-type:access_token", "token_type": "Bearer", "expires_in": int(min(g.Auth.TTL, time.Until(x.Expires)).Seconds())})
 }
 
 func (g *Gateway) putContract(_ http.ResponseWriter, r *http.Request, _ string) (any, error) {
@@ -361,10 +398,14 @@ func (g *Gateway) propose(_ http.ResponseWriter, r *http.Request, sub string) (a
 		return nil, bad{errors.New("proposal too large")}
 	}
 	t := time.Now()
-	a, err := g.Engine.Propose(r.Context(), sub, p.Action, p.Sig, p.Task)
+	ctx, sp := telemetry.Start(telemetry.Extract(r), "gateway.propose", attribute.String("agent", sub), attribute.String("tool", p.Action.Tool), attribute.String("contract", p.Action.ContractID))
+	defer sp.End()
+	a, err := g.Engine.Propose(ctx, sub, p.Action, p.Sig, p.Task)
 	if err != nil {
+		sp.RecordError(err)
 		return nil, err
 	}
+	sp.SetAttributes(attribute.String("action", a.ID), attribute.String("phase", string(a.Phase)))
 	g.lat.Observe(time.Since(t).Seconds())
 	g.props.WithLabelValues(string(a.Phase)).Inc()
 	return a, nil

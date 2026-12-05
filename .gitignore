@@ -10,3 +10,4 @@ config/clients.json
 .venv/
 src/sandbox/tool.wasm
 config/local/
+.venv

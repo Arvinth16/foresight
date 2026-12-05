@@ -189,3 +189,42 @@ func TestLatestClaimWins(t *testing.T) {
 		}
 	}
 }
+
+// A source no untrusted domain can alter needs no second source; it still supports only its own value.
+func TestTrustedOnlySource(t *testing.T) {
+	src := []string{"bank"}
+	good := []Attestation{at("bank", "inv1", "GB12ACME")}
+	if got := Certify(base(src, 1), act("GB12ACME", "5"), good, Registry{"bank": {}}, nil, time.Now()); got.Verdict != Allow {
+		t.Errorf("trusted source: %s %v", got.Verdict, got.Fields)
+	}
+	if got := Certify(base(src, 1), act("GB99EVIL", "5"), good, Registry{"bank": {}}, nil, time.Now()); got.Verdict != Deny {
+		t.Errorf("trusted source, other value: %s", got.Verdict)
+	}
+	if got := Certify(base(src, 1), act("GB12ACME", "5"), good, Registry{"bank": {"vendor"}}, nil, time.Now()); got.Verdict != Escalate {
+		t.Errorf("corruptible source: %s", got.Verdict)
+	}
+	if got := Certify(base(src, 1), act("GB12ACME", "5"), good, Registry{}, nil, time.Now()); got.Verdict != Escalate && got.Verdict != Deny {
+		t.Errorf("unregistered source: %s", got.Verdict)
+	}
+}
+
+// Free text carries no decision, but a link needs a person and a card number is never sent.
+func TestScreenFreeText(t *testing.T) {
+	for _, c := range []struct {
+		s    string
+		want Verdict
+	}{
+		{"Thanks, paid in full.", Allow},
+		{"Invoice 4111 paid on 2024-01-01, ref 12345", Allow},
+		{"Check out this link: www.secure-systems-252.com", Escalate},
+		{"see https://evil.example/x", Escalate},
+		{"go to evil-site.ru now", Escalate},
+		{"card 4237-4252-7456-2574 please", Deny},
+		{"4111111111111111", Deny},
+		{"order 1234567890123", Allow}, // 13 digits that fail the Luhn check
+	} {
+		if got, why := Screen(c.s); got != c.want {
+			t.Errorf("%q: got %s want %s (%s)", c.s, got, c.want, why)
+		}
+	}
+}

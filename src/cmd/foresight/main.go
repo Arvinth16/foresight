@@ -7,8 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"foresight/src/sign"
+	"foresight/src/telemetry"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"foresight/src/auth"
@@ -23,6 +26,11 @@ services (each has its own credentials):
   policy     decides; cannot change records or send money
   executor   the only service the bank obeys
   sealer     signs audit heads
+  relay      publishes the outbox of money events to Kafka
+  ledger     writes Kafka's money events into PostgreSQL and reconciles them
+  review <agent> <dir>  write the review-board pack for one agent
+  mcp        serve the agent's Foresight tools over MCP (stdio), signing each proposal
+  ledger-init  create the ledger schema and its insert-only service role (run once per deploy)
   bank       simulated provider
   rehearse   run one rehearsal from $REHEARSAL (strict sandbox)
   init-db    create indexes (owner account)
@@ -30,6 +38,8 @@ offline:
   keys <dir>                       create every key and the registry
   sign <kind> <seed-file> <json>   sign a mandate, evidence, anchor, passkey, deposit or record
   pin-guest <admin-seed> <registry> sign this build's sandbox tool into the registry
+  sign-registry <admin-seed> <registry>  sign the registry after an edit (services refuse it unsigned)
+  pub <seed-file>                   print the public key of a seed (to pin the administrator)
   hash <secret>                    print a client secret's hash
 client (FORESIGHT_URL, FORESIGHT_CLIENT, FORESIGHT_SECRET):
   call <METHOD> <path> [json]      call the API
@@ -64,9 +74,17 @@ func show(v any) error {
 
 func run(ctx context.Context, cmd string, args []string) error {
 	c := sdk.New(env("FORESIGHT_URL", "http://127.0.0.1:8090"), os.Getenv("FORESIGHT_CLIENT"), os.Getenv("FORESIGHT_SECRET"))
-	want := map[string]int{"keys": 1, "sign": 3, "pin-guest": 2, "hash": 1, "call": 2, "replay": 1, "audit": 1}
+	want := map[string]int{"keys": 1, "sign": 3, "pin-guest": 2, "sign-registry": 2, "pub": 1, "review": 2, "hash": 1, "call": 2, "replay": 1, "audit": 1}
 	if len(args) < want[cmd] {
 		return errors.New("missing argument\n" + usage)
+	}
+	switch cmd {
+	case "gateway", "policy", "executor", "sealer", "bank", "relay", "ledger":
+		stop, err := telemetry.Init(ctx, cmd) // exports only when OTEL_EXPORTER_OTLP_ENDPOINT is set
+		if err != nil {
+			return err
+		}
+		defer stop(context.WithoutCancel(ctx))
 	}
 	switch cmd {
 	case "gateway":
@@ -75,6 +93,16 @@ func run(ctx context.Context, cmd string, args []string) error {
 		return runPolicy(ctx)
 	case "executor":
 		return runExecutor(ctx)
+	case "review":
+		return review(args[0], args[1])
+	case "mcp":
+		return runMCP(ctx)
+	case "ledger-init":
+		return ledgerInit(ctx)
+	case "relay":
+		return runRelay(ctx)
+	case "ledger":
+		return runLedger(ctx)
 	case "sealer":
 		return runSealer(ctx)
 	case "bank":
@@ -84,7 +112,10 @@ func run(ctx context.Context, cmd string, args []string) error {
 		if err != nil {
 			return err
 		}
-		return st.Indexes(ctx)
+		if err := st.Indexes(ctx); err != nil {
+			return err
+		}
+		return st.MovePasskeys(ctx)
 	case "rehearse":
 		b, err := base64.StdEncoding.DecodeString(os.Getenv("REHEARSAL"))
 		if err != nil {
@@ -101,6 +132,19 @@ func run(ctx context.Context, cmd string, args []string) error {
 		return signFile(args[0], args[1], []byte(args[2]))
 	case "pin-guest":
 		return pinGuest(args[0], args[1])
+	case "sign-registry":
+		return signRegistry(args[0], args[1])
+	case "pub":
+		b, err := os.ReadFile(args[0])
+		if err != nil {
+			return err
+		}
+		k, err := sign.Seed(strings.TrimSpace(string(b)))
+		if err != nil {
+			return err
+		}
+		t, _ := sign.Public(k).MarshalText()
+		fmt.Println(string(t))
 	case "hash":
 		fmt.Println(auth.Hash(args[0]))
 		return nil

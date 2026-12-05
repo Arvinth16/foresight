@@ -3,7 +3,9 @@ package engine
 import (
 	"context"
 	"errors"
+	"foresight/src/metrics"
 	"regexp"
+	"strings"
 	"time"
 
 	"foresight/src/contract"
@@ -107,6 +109,7 @@ func (e *Executor) reject(ctx context.Context, key string, why error) error {
 		_, err := e.c("applied").InsertOne(ctx, bson.M{"_id": key, "at": time.Now().UTC(), "rejected": why.Error()})
 		return err
 	})
+	metrics.Admin.WithLabelValues(strings.SplitN(key, "/", 2)[0], "rejected").Inc()
 	return errors.Join(why, err, e.incident(ctx, "filed", key, why.Error()))
 }
 
@@ -123,8 +126,10 @@ func (e *Executor) ApplyDeposit(ctx context.Context, id string) error {
 		if ok, err := e.applied(ctx, "deposit/"+d.ID); !ok {
 			return err
 		}
-		_, err := e.c("funds").UpdateOne(ctx, bson.M{"_id": d.Fund}, bson.M{"$inc": bson.M{"available": d.Pence}}, options.UpdateOne().SetUpsert(true))
-		return err
+		if _, err := e.c("funds").UpdateOne(ctx, bson.M{"_id": d.Fund}, bson.M{"$inc": bson.M{"available": d.Pence}}, options.UpdateOne().SetUpsert(true)); err != nil {
+			return err
+		}
+		return e.outbox(ctx, "deposit", d.ID, d.Fund, d.Pence)
 	})
 }
 
@@ -196,7 +201,13 @@ func (e *Executor) ApplyAdmin(ctx context.Context) error {
 			return err
 		}
 		for _, x := range ids {
-			if err := k.apply(ctx, x.ID); err != nil && !errors.Is(err, ErrConflict) {
+			err := k.apply(ctx, x.ID)
+			switch {
+			case err == nil:
+				metrics.Admin.WithLabelValues(strings.TrimSuffix(k.prefix, "/"), "applied").Inc()
+			case errors.Is(err, ErrConflict):
+				metrics.Admin.WithLabelValues(strings.TrimSuffix(k.prefix, "/"), "waiting").Inc()
+			default:
 				errs = append(errs, err)
 			}
 		}

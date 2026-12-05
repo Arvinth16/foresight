@@ -72,7 +72,8 @@ func Latest(atts []Attestation, now int64) []Attestation {
 	return out
 }
 
-// Registry maps a source to every control domain able to corrupt it.
+// Registry maps a source to every control domain able to corrupt it. An empty list means only
+// trusted parties stand behind the source (see registry.Trusted): no attacker in the model can alter it.
 type Registry map[string][]string
 
 // Anchors maps "<field>/<key value>" to the trusted value.
@@ -176,7 +177,8 @@ func Certify(c contract.Contract, a contract.Action, atts []Attestation, reg Reg
 				put(FieldResult{Field: n, Verdict: Transform, Reason: "replaced by the trusted record", Value: got})
 			}
 		case contract.Free:
-			put(FieldResult{Field: n, Verdict: Allow, Reason: "untrusted text, carried with its label", Trust: "untrusted"})
+			v, why := Screen(a.Args[n])
+			put(FieldResult{Field: n, Verdict: v, Reason: why, Trust: "untrusted"})
 		default:
 			add(n, Deny, "unknown rule")
 		}
@@ -194,7 +196,7 @@ func threshold(field string, f contract.Field, tx string, atts []Attestation, re
 	bad := map[string]bool{}
 	named := map[string]bool{}
 	for _, s := range f.Sources {
-		if len(reg[s]) == 0 {
+		if _, ok := reg[s]; !ok {
 			return "", "", fmt.Errorf("source %s is not registered", s)
 		}
 		named[s] = true

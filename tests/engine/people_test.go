@@ -290,3 +290,52 @@ func TestInterruptedProposalIsClosed(t *testing.T) {
 	r.Ok(r.Ex.Sweep(ctx))
 	r.Phase("act_x", engine.Aborted)
 }
+
+// With only the gateway's rights (insert, never update or delete), nobody can swap or shadow an enrolled
+// approver's passkey: forged enrolments and stray registrations for the same credential are ignored.
+func TestPasskeyCannotBeOverwritten(t *testing.T) {
+	r := rig.New(t)
+	ann := r.Pass["ann"]
+	if ann == nil {
+		ann = r.Enrol("ann")
+	}
+	r.Enrol("ben")
+	evil := approve.Passkey{ID: ann.ID, User: "ann", Key: "AAAA"}
+	if r.In.PutPasskey(ctx, evil) == nil { // a fresh registration for an enrolled credential: allowed as an insert...
+		t.Log("pending registration filed")
+	}
+	evil.Sig = sign.Sign(r.Keys["bot"], "passkey", evil.Body()) // ...but no one but the administrator can enrol it
+	if r.In.PutPasskey(ctx, evil) == nil {
+		t.Fatal("an enrolment not signed by the administrator was filed")
+	}
+	_, err := r.In.DB.Collection("enrolments").InsertOne(ctx, map[string]any{"_id": ann.ID + "/forged", "cred": ann.ID, "passkey": evil})
+	r.Ok(err) // straight into the database, as a stolen gateway login could
+	a := risky(r, "pk1")
+	r.Ok(r.Vote("ann", a, "approve"))
+	r.Ok(r.Vote("ben", a, "approve"))
+	r.Phase(a.ID, engine.Ready) // the real keys still approve
+	ps, err := r.In.Passkeys(ctx, "ann")
+	r.Ok(err)
+	for _, p := range ps {
+		if p.Sig != "" && p.Key == "AAAA" {
+			t.Fatal("a forged enrolment is listed as enrolled")
+		}
+	}
+}
+
+// "It never arrived" releases money only once an order still in flight can no longer be accepted
+// (the race tla/Commit.tla found): before that, the two votes wait.
+func TestNotDeliveredWaitsOutTheOrderLife(t *testing.T) {
+	r := rig.New(t)
+	a := email(r, "m2")
+	r.Bank.SetFault(func() string { return "drop" })
+	r.Ok(r.Ex.Dispatch(ctx, a.ID))
+	u := r.Phase(a.ID, engine.Unknown)
+	r.Ok(r.Vote("ann", u, "not-happened"))
+	r.Ok(r.Vote("ben", u, "not-happened"))
+	r.Ok(r.Ex.Sweep(ctx))
+	r.Phase(a.ID, engine.Unknown) // too soon: the order could still arrive
+	r.In.DB.Collection("intents").UpdateOne(ctx, bson.M{"_id": a.ID}, bson.M{"$set": bson.M{"lease": time.Now().Add(-3 * time.Minute)}})
+	r.Ok(r.Ex.Sweep(ctx))
+	r.Phase(a.ID, engine.Aborted)
+}

@@ -5,11 +5,14 @@ package policy
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
+	"crypto"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"foresight/src/metrics"
+	"foresight/src/telemetry"
+	"go.opentelemetry.io/otel/attribute"
 	"io"
 	"net/http"
 	"strconv"
@@ -124,7 +127,7 @@ func (r Ruling) Check(reg *registry.Registry, actionID, digest string) error {
 
 type Service struct {
 	Reg  *registry.Registry
-	Key  ed25519.PrivateKey
+	Key  crypto.Signer
 	Read Reader
 }
 
@@ -194,9 +197,19 @@ func (s *Service) verified(c contract.Contract, f Facts, now int64) ([]evidence.
 			ok = append(ok, a)
 		}
 	}
+	trusted := map[string]bool{}
+	for _, d := range s.Reg.Trusted {
+		trusted[d] = true
+	}
 	reg := evidence.Registry{}
 	for n, src := range s.Reg.Sources {
-		reg[n] = src.Domains
+		ds := []string{} // only the domains able to corrupt this source; empty if every one is trusted
+		for _, d := range src.Domains {
+			if !trusted[d] {
+				ds = append(ds, d)
+			}
+		}
+		reg[n] = ds
 	}
 	return evidence.Latest(ok, now), reg
 }
@@ -225,6 +238,10 @@ func (s *Service) Handler(token string) http.Handler {
 			fmt.Fprint(w, "ok")
 			return
 		}
+		if r.URL.Path == "/metrics" { // counts only, no values
+			metrics.Handler().ServeHTTP(w, r)
+			return
+		}
 		if token == "" || subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+token)) != 1 {
 			http.Error(w, "unauthorised", http.StatusUnauthorized)
 			return
@@ -234,11 +251,17 @@ func (s *Service) Handler(token string) http.Handler {
 			http.Error(w, "bad request", http.StatusBadRequest)
 			return
 		}
-		out, err := s.Rule(r.Context(), q)
+		t := time.Now()
+		ctx, sp := telemetry.Start(telemetry.Extract(r), "policy.rule", attribute.String("action", q.ActionID), attribute.String("tool", q.Action.Tool), attribute.String("contract", q.Action.ContractID))
+		defer sp.End()
+		out, err := s.Rule(ctx, q)
 		if err != nil {
 			http.Error(w, "facts unavailable", http.StatusServiceUnavailable)
 			return
 		}
+		metrics.RuleSeconds.Observe(time.Since(t).Seconds())
+		metrics.Rulings.WithLabelValues(string(out.Decision.Verdict)).Inc()
+		sp.SetAttributes(attribute.String("verdict", string(out.Decision.Verdict)), attribute.Int("approvals", out.Approvals))
 		json.NewEncoder(w).Encode(out)
 	})
 }
@@ -256,6 +279,7 @@ func (c Client) Rule(ctx context.Context, q Ask) (r Ruling, err error) {
 		return r, err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.Token)
+	telemetry.Inject(ctx, req.Header)
 	res, err := c.HTTP.Do(req)
 	if err != nil {
 		return r, err

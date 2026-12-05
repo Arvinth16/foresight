@@ -40,7 +40,7 @@ type api struct {
 func start(t *testing.T) *api {
 	r := rig.New(t)
 	cl := map[string]auth.Client{}
-	for id, s := range map[string]string{"bot": "action:propose", "app": "contract:write", "root": "admin", "ann": "action:approve read stop", "ben": "action:approve read", "po": "evidence:write", "vendor": "evidence:write", "bankcheck": "evidence:write"} {
+	for id, s := range map[string]string{"bot": "action:propose", "app": "contract:write", "root": "admin", "ann": "action:approve read stop", "ben": "action:approve read", "po": "evidence:write", "vendor": "evidence:write", "bankcheck": "evidence:write", "arc": "token:exchange"} {
 		cl[id] = auth.Client{SecretSHA256: auth.Hash("s-" + id), Scopes: strings.Fields(s)}
 	}
 	b, _ := json.Marshal(cl)

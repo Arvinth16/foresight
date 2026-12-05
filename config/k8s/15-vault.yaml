@@ -1,0 +1,65 @@
+# Vault holds the policy, executor and sealer signing keys (transit engine, ed25519, not exportable).
+# Each service has a token that may only sign with its own key. Vault starts sealed after every restart;
+# scripts/kind_up.sh unseals it (one key share, kept in config/local: a local stand-in for a real
+# unseal process with several key holders).
+apiVersion: v1
+kind: Namespace
+metadata: {name: foresight-keys, labels: {pod-security.kubernetes.io/enforce: restricted}}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: only, namespace: foresight-keys}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress: [{from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: foresight-policy}}}, {namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: foresight-executor}}}, {namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: foresight-sealer}}}], ports: [{port: 8200}]}]
+  egress: []
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: vault, namespace: foresight-keys}
+data:
+  vault.hcl: |
+    storage "file" { path = "/vault/data" }
+    listener "tcp" {
+      address       = "0.0.0.0:8200"
+      tls_cert_file = "/s/vault.crt"
+      tls_key_file  = "/s/vault.key"
+      tls_min_version = "tls13"
+    }
+    api_addr      = "https://vault.foresight-keys:8200"
+    disable_mlock = true
+    ui            = false
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: vault, namespace: foresight-keys}
+spec:
+  serviceName: vault
+  replicas: 1
+  selector: {matchLabels: {app: vault}}
+  template:
+    metadata: {labels: {app: vault}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {runAsNonRoot: true, runAsUser: 100, fsGroup: 1000, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: v
+          image: "hashicorp/vault:latest"
+          imagePullPolicy: Never
+          command: [vault, server, -config=/vault/config/vault.hcl]
+          env: [{name: SKIP_SETCAP, value: "true"}, {name: VAULT_ADDR, value: "https://127.0.0.1:8200"}, {name: VAULT_CACERT, value: /s/ca.crt}, {name: HOME, value: /tmp}]
+          ports: [{containerPort: 8200}]
+          resources: {limits: {memory: 256Mi}}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          volumeMounts: [{name: c, mountPath: /vault/config}, {name: s, mountPath: /s, readOnly: true}, {name: data, mountPath: /vault/data}, {name: tmp, mountPath: /tmp}]
+      volumes: [{name: c, configMap: {name: vault}}, {name: s, secret: {secretName: vault-tls, defaultMode: 0440}}, {name: tmp, emptyDir: {}}]
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 100Mi}}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: vault, namespace: foresight-keys}
+spec: {selector: {app: vault}, ports: [{port: 8200}]}

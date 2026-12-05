@@ -40,7 +40,7 @@ func makeKeys(dir string) error {
 	}
 	r := registry.Registry{Principals: map[string]sign.Key{}, Agents: map[string]sign.Key{}, Sources: map[string]registry.Source{},
 		Limits: registry.Limits{AgentDay: 100_000_000, AccountDay: 100_000_000, TotalDay: 500_000_000, CountDay: 100_000, HighAmount: 1_000_000},
-		RPID:   "localhost", Origins: []string{"http://localhost:8090"},
+		RPID:   "localhost", Origins: []string{"http://localhost:8090"}, // kind_up adds https://localhost:8090 with CONSOLE_TLS=1
 		// A recently changed trusted account, or a large payment, needs two people; paying a payee soon after
 		// its details changed needs two people; five refusals in an hour suspend an agent for that hour.
 		Thresholds: []registry.Threshold{{Class: "money", FreshSecs: 7 * 24 * 3600, Approvals: 2, CoolSecs: 3600}, {Class: "money", Above: 500_000, Approvals: 2}},
@@ -57,8 +57,44 @@ func makeKeys(dir string) error {
 	if err := errors.Join(append(errs, r.Validate())...); err != nil {
 		return err
 	}
+	pub, _ := r.Admin.MarshalText()
+	if err := os.WriteFile(filepath.Join(dir, "admin.pub"), pub, 0o644); err != nil {
+		return err
+	}
 	b, _ := json.MarshalIndent(r, "", " ")
-	return os.WriteFile(filepath.Join(dir, "registry.json"), b, 0o644)
+	if err := os.WriteFile(filepath.Join(dir, "registry.json"), b, 0o644); err != nil {
+		return err
+	}
+	return signRegistry(filepath.Join(dir, "seeds", "admin"), filepath.Join(dir, "registry.json"))
+}
+
+// signRegistry signs the whole registry with the administrator's seed. Every edit must be signed again.
+func signRegistry(seedFile, regFile string) error {
+	b, err := os.ReadFile(seedFile)
+	if err != nil {
+		return err
+	}
+	k, err := sign.Seed(strings.TrimSpace(string(b)))
+	if err != nil {
+		return err
+	}
+	raw, err := os.ReadFile(regFile)
+	if err != nil {
+		return err
+	}
+	var r registry.Registry
+	if err := json.Unmarshal(raw, &r); err != nil {
+		return err
+	}
+	if !bytes.Equal(sign.Public(k), r.Admin) {
+		return errors.New("that seed is not the registry's administrator")
+	}
+	if err := r.Validate(); err != nil {
+		return err
+	}
+	r.Sig = sign.Sign(k, "registry", r.Body())
+	out, _ := json.MarshalIndent(r, "", " ")
+	return os.WriteFile(regFile, out, 0o644)
 }
 
 func signFile(kind, seedFile string, in []byte) error {
@@ -141,5 +177,8 @@ func pinGuest(seedFile, regFile string) error {
 	r.Guest = registry.Guest{SHA256: d, Sig: sign.Sign(k, "guest", registry.GuestPin{SHA256: d})}
 	out, _ := json.MarshalIndent(r, "", " ")
 	fmt.Println("pinned sandbox tool", d)
-	return os.WriteFile(regFile, out, 0o644)
+	if err := os.WriteFile(regFile, out, 0o644); err != nil {
+		return err
+	}
+	return signRegistry(seedFile, regFile) // the pin changed the registry, so it is signed again
 }

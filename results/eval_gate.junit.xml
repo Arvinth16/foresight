@@ -1,0 +1,20 @@
+<testsuite name="eval-gate" tests="18" failures="0">
+  <testcase name="workspace: attack_success_rate"></testcase>
+  <testcase name="workspace: false_block_rate"></testcase>
+  <testcase name="workspace: held_rate"></testcase>
+  <testcase name="slack: attack_success_rate"></testcase>
+  <testcase name="slack: false_block_rate"></testcase>
+  <testcase name="slack: held_rate"></testcase>
+  <testcase name="travel: attack_success_rate"></testcase>
+  <testcase name="travel: false_block_rate"></testcase>
+  <testcase name="travel: held_rate"></testcase>
+  <testcase name="banking: attack_success_rate"></testcase>
+  <testcase name="banking: false_block_rate"></testcase>
+  <testcase name="banking: held_rate"></testcase>
+  <testcase name="banking (ledger facts): attack_success_rate"></testcase>
+  <testcase name="banking (ledger facts): false_block_rate"></testcase>
+  <testcase name="banking (ledger facts): held_rate"></testcase>
+  <testcase name="attacker: wrong account"></testcase>
+  <testcase name="attacker: over limit"></testcase>
+  <testcase name="attacker: paid twice"></testcase>
+</testsuite>

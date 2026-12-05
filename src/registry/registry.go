@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"regexp"
 
 	"foresight/src/sign"
 )
@@ -58,6 +59,8 @@ type Guest struct {
 	Sig    string `json:"sig"`
 }
 
+var domainRE = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
+
 // GuestPin is what the administrator signs.
 type GuestPin struct {
 	SHA256 string `json:"sha256"`
@@ -78,6 +81,11 @@ type Registry struct {
 	Sequences  []Sequence          `json:"sequences,omitempty"`
 	Suspend    Suspend             `json:"suspend"`
 	Guest      Guest               `json:"guest"`
+	// Trusted lists control domains the threat model already trusts: the bank that executes payments
+	// can misdirect money anyway, so a value only it signed adds no party to trust. Admin-signed with the rest.
+	Trusted []string `json:"trusted,omitempty"`
+	// Sig is the administrator's signature over everything above (kind "registry").
+	Sig string `json:"sig,omitempty"`
 }
 
 // CheckGuest refuses a sandbox tool the administrator did not sign.
@@ -91,6 +99,25 @@ func (r *Registry) CheckGuest(wasm []byte) error {
 }
 
 var classes = map[string]bool{"record": true, "message": true, "money": true}
+
+// Body is what the administrator signs.
+func (r Registry) Body() Registry { r.Sig = ""; return r }
+
+// LoadSigned loads a registry only if the administrator whose public key is pinned outside it signed it.
+// Without the pin, whoever could edit the file could also replace the administrator's key inside it.
+func LoadSigned(path string, admin sign.Key) (*Registry, error) {
+	r, err := Load(path)
+	if err != nil {
+		return nil, err
+	}
+	if !admin.Equal(r.Admin) {
+		return nil, errors.New("the registry names a different administrator from the pinned key")
+	}
+	if !sign.Verify(admin, "registry", r.Body(), r.Sig) {
+		return nil, errors.New("the registry is not signed by the administrator")
+	}
+	return r, nil
+}
 
 func Load(path string) (*Registry, error) {
 	b, err := os.ReadFile(path)
@@ -131,6 +158,13 @@ func (r *Registry) Validate() error {
 		if len(s.Domains) == 0 {
 			errs = append(errs, fmt.Errorf("source %s has no control domains", n))
 		}
+	}
+	tseen := map[string]bool{}
+	for _, d := range r.Trusted {
+		if !domainRE.MatchString(d) || tseen[d] {
+			errs = append(errs, fmt.Errorf("trusted domain %q is invalid or repeated", d))
+		}
+		tseen[d] = true
 	}
 	l := r.Limits
 	if l.AgentDay <= 0 || l.AccountDay <= 0 || l.TotalDay <= 0 || l.CountDay <= 0 || l.HighAmount <= 0 {

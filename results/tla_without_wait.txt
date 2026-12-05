@@ -1,0 +1,136 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 85 and seed 1975771640951766065 with 15 workers on 15 cores with 5461MB heap and 64MB offheap memory [pid: 69504] (Mac OS X 27.2.1 aarch64, Oracle Corporation 20.0.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /Users/arvinth/Desktop/Ideas/foresight-work/tla/Commit.tla
+Parsing file /private/var/folders/90/f15d5yg91s942816vh2hnty00000gn/T/Naturals.tla
+Parsing file /private/var/folders/90/f15d5yg91s942816vh2hnty00000gn/T/FiniteSets.tla
+Parsing file /private/var/folders/90/f15d5yg91s942816vh2hnty00000gn/T/Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module Commit
+Starting... (2026-12-05 18:59:01)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-05 18:59:01.
+Error: Invariant NoPaymentWithoutEscrow is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ now = 0
+/\ replies = {}
+/\ net = {}
+/\ attempts = [a1 |-> 0, a2 |-> 0]
+/\ held = 0
+/\ sent = [a1 |-> FALSE, a2 |-> FALSE]
+/\ phase = [a1 |-> "ready", a2 |-> "ready"]
+/\ paid = 0
+/\ avail = 1
+/\ bank = [a1 |-> FALSE, a2 |-> FALSE]
+/\ lease = [a1 |-> 0, a2 |-> 0]
+
+State 2: <Reserve line 29, col 3 to line 37, col 94 of module Commit>
+/\ now = 0
+/\ replies = {}
+/\ net = {}
+/\ attempts = [a1 |-> 1, a2 |-> 0]
+/\ held = 1
+/\ sent = [a1 |-> FALSE, a2 |-> FALSE]
+/\ phase = [a1 |-> "sending", a2 |-> "ready"]
+/\ paid = 0
+/\ avail = 0
+/\ bank = [a1 |-> FALSE, a2 |-> FALSE]
+/\ lease = [a1 |-> 1, a2 |-> 0]
+
+State 3: <Tick line 110, col 9 to line 110, col 124 of module Commit>
+/\ now = 1
+/\ replies = {}
+/\ net = {}
+/\ attempts = [a1 |-> 1, a2 |-> 0]
+/\ held = 1
+/\ sent = [a1 |-> FALSE, a2 |-> FALSE]
+/\ phase = [a1 |-> "sending", a2 |-> "ready"]
+/\ paid = 0
+/\ avail = 0
+/\ bank = [a1 |-> FALSE, a2 |-> FALSE]
+/\ lease = [a1 |-> 1, a2 |-> 0]
+
+State 4: <Sweep line 87, col 3 to line 94, col 94 of module Commit>
+/\ now = 1
+/\ replies = {}
+/\ net = {}
+/\ attempts = [a1 |-> 2, a2 |-> 0]
+/\ held = 1
+/\ sent = [a1 |-> FALSE, a2 |-> FALSE]
+/\ phase = [a1 |-> "sending", a2 |-> "ready"]
+/\ paid = 0
+/\ avail = 0
+/\ bank = [a1 |-> FALSE, a2 |-> FALSE]
+/\ lease = [a1 |-> 2, a2 |-> 0]
+
+State 5: <Send line 41, col 3 to line 44, col 80 of module Commit>
+/\ now = 1
+/\ replies = {}
+/\ net = {[act |-> "a1", at |-> 1]}
+/\ attempts = [a1 |-> 2, a2 |-> 0]
+/\ held = 1
+/\ sent = [a1 |-> TRUE, a2 |-> FALSE]
+/\ phase = [a1 |-> "sending", a2 |-> "ready"]
+/\ paid = 0
+/\ avail = 0
+/\ bank = [a1 |-> FALSE, a2 |-> FALSE]
+/\ lease = [a1 |-> 2, a2 |-> 0]
+
+State 6: <Tick line 110, col 9 to line 110, col 124 of module Commit>
+/\ now = 2
+/\ replies = {}
+/\ net = {[act |-> "a1", at |-> 1]}
+/\ attempts = [a1 |-> 2, a2 |-> 0]
+/\ held = 1
+/\ sent = [a1 |-> TRUE, a2 |-> FALSE]
+/\ phase = [a1 |-> "sending", a2 |-> "ready"]
+/\ paid = 0
+/\ avail = 0
+/\ bank = [a1 |-> FALSE, a2 |-> FALSE]
+/\ lease = [a1 |-> 2, a2 |-> 0]
+
+State 7: <Sweep line 87, col 3 to line 94, col 94 of module Commit>
+/\ now = 2
+/\ replies = {}
+/\ net = {[act |-> "a1", at |-> 1]}
+/\ attempts = [a1 |-> 2, a2 |-> 0]
+/\ held = 1
+/\ sent = [a1 |-> TRUE, a2 |-> FALSE]
+/\ phase = [a1 |-> "unknown", a2 |-> "ready"]
+/\ paid = 0
+/\ avail = 0
+/\ bank = [a1 |-> FALSE, a2 |-> FALSE]
+/\ lease = [a1 |-> 2, a2 |-> 0]
+
+State 8: <Resolve line 99, col 3 to line 108, col 65 of module Commit>
+/\ now = 2
+/\ replies = {}
+/\ net = {[act |-> "a1", at |-> 1]}
+/\ attempts = [a1 |-> 2, a2 |-> 0]
+/\ held = 0
+/\ sent = [a1 |-> TRUE, a2 |-> FALSE]
+/\ phase = [a1 |-> "aborted", a2 |-> "ready"]
+/\ paid = 0
+/\ avail = 1
+/\ bank = [a1 |-> FALSE, a2 |-> FALSE]
+/\ lease = [a1 |-> 2, a2 |-> 0]
+
+State 9: <Next line 115, col 6 to line 115, col 54 of module Commit>
+/\ now = 2
+/\ replies = {[act |-> "a1", ok |-> TRUE]}
+/\ net = {}
+/\ attempts = [a1 |-> 2, a2 |-> 0]
+/\ held = 0
+/\ sent = [a1 |-> TRUE, a2 |-> FALSE]
+/\ phase = [a1 |-> "aborted", a2 |-> "ready"]
+/\ paid = 0
+/\ avail = 1
+/\ bank = [a1 |-> TRUE, a2 |-> FALSE]
+/\ lease = [a1 |-> 2, a2 |-> 0]
+
+3673 states generated, 1892 distinct states found, 819 states left on queue.
+The depth of the complete state graph search is 12.
+The average outdegree of the complete state graph is 2 (minimum is 0, the maximum 8 and the 95th percentile is 5).
+Finished in 00s at (2026-12-05 18:59:01)

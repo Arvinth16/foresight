@@ -2,7 +2,7 @@
 package audit
 
 import (
-	"crypto/ed25519"
+	"crypto"
 	"fmt"
 	"time"
 
@@ -41,7 +41,7 @@ type Seal struct {
 
 func (s Seal) Body() Seal { s.Sig = ""; return s }
 
-func (s Seal) Signed(k ed25519.PrivateKey) Seal { s.Sig = sign.Sign(k, "seal", s.Body()); return s }
+func (s Seal) Signed(k crypto.Signer) Seal { s.Sig = sign.Sign(k, "seal", s.Body()); return s }
 
 // Verify checks links, the stored head, and that the sealed prefix is unchanged.
 func Verify(es []Entry, head string, seal *Seal, sealer sign.Key) error {

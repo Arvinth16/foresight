@@ -29,6 +29,8 @@ func main() {
 			continue
 		}
 		now := time.Now()
+		// The ledger is the bank's own record: the bank is a trusted domain (registry.Trusted), so no attacker
+		// in the model can alter it. Documents are one untrusted domain.
 		c := contract.Contract{ID: "c", Principal: "user", Agent: "bot", TxKey: "t", Tool: q.Tool, Fields: q.Fields, IssuedAt: now.Unix(), ExpiresAt: now.Unix() + 60}
 		out := map[string]any{"verdict": "deny"}
 		if err := c.Validate(); err != nil {
@@ -36,7 +38,7 @@ func main() {
 		} else if a, err := c.Canonicalise(contract.Action{ContractID: "c", Tool: q.Tool, Args: q.Args}); err != nil {
 			out["why"] = err.Error()
 		} else {
-			d := evidence.Certify(c, a, q.Atts, evidence.Registry{"document": {"document"}, "ledger": {"ledger"}}, nil, now)
+			d := evidence.Certify(c, a, q.Atts, evidence.Registry{"document": {"document"}, "ledger": {}}, nil, now)
 			out["verdict"], out["why"] = d.Verdict, d.Fields
 		}
 		b, _ := json.Marshal(out)

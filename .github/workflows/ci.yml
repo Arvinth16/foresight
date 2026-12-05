@@ -6,6 +6,8 @@ jobs:
     runs-on: ubuntu-latest
     services:
       redis: {image: "redis:8-alpine", ports: ["6390:6379"]}
+      postgres: {image: "postgres:17-alpine", ports: ["5433:5432"], env: {POSTGRES_HOST_AUTH_METHOD: trust, POSTGRES_DB: ledger}}
+      kafka: {image: "apache/kafka:latest", ports: ["9092:9092"]}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -22,3 +24,21 @@ jobs:
       - run: test -z "$(gofmt -l src tests)" && go vet -composites=false ./...
       - run: go test -vet=off -race -p 1 ./tests/...
       - run: cd console && npm ci --ignore-scripts && npm run build
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - name: Evaluation gate (attack success, false blocks, held rate)
+        run: |
+          python -m venv .venv && .venv/bin/pip install -q agentdojo==0.1.35
+          go build -o bin/dojo ./tests/dojo
+          ADVERSARY_TRIALS=500 go test -count=1 -v ./tests/adversary/ | tee adversary.log
+          .venv/bin/python tests/dojo/suites.py --json suites.json
+          .venv/bin/python tests/dojo/run.py replay --json banking.json
+          python scripts/eval_gate.py suites.json banking.json adversary.log results/eval_gate.json
+      - name: Model-check the commit protocol (TLA+)
+        run: |
+          curl -sSfL -o tla2tools.jar https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
+          echo "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88  tla2tools.jar" | sha256sum -c -
+          TLA_JAR=$PWD/tla2tools.jar scripts/tla.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: {name: eval-gate, path: "results/eval_gate.*", if-no-files-found: ignore}

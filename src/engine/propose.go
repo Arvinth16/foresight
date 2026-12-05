@@ -179,7 +179,7 @@ func (e *Intake) Vote(ctx context.Context, id string, v approve.Vote) error {
 		default:
 			return errors.New("unknown statement")
 		}
-		p, err := one[approve.Passkey](ctx, e.c("passkeys"), v.Cred)
+		p, err := e.enrolled(ctx, v)
 		if err != nil {
 			return err
 		}

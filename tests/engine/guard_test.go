@@ -2,6 +2,7 @@ package engine_test
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -246,5 +247,37 @@ func TestParentAndChildShareOneEffect(t *testing.T) {
 	}
 	if sent != 1 {
 		t.Fatalf("%d of parent and child went out", sent)
+	}
+}
+
+// A value signed only by a party the registry already trusts (the bank) needs no second source;
+// a source that any untrusted domain can alter still does.
+func TestTrustedDomainNeedsNoSecondSource(t *testing.T) {
+	r := rig.New(t)
+	base := r.Invoice("t1")
+	n := 0
+	try := func(payee string, want engine.Phase) {
+		t.Helper()
+		n++
+		id := fmt.Sprintf("c-t1-%d", n)
+		f := rig.PayFields("t1", "5000")
+		f["payee_id"] = contract.Field{Rule: contract.Agree, Format: contract.Text, Sources: []string{"bankcheck"}, K: 1}
+		r.Ok(r.In.PutContract(ctx, r.Signed(contract.Contract{ID: id, TxKey: "t1", Tool: "pay_invoice", Fields: f})))
+		in := rig.With(base, "payee_id", payee)
+		in.ContractID = id
+		r.Propose(in, want)
+	}
+	try("acme", engine.Held) // one source, and the bank is not yet trusted
+	r.Reg.Trusted = []string{"bank"}
+	try("evilco", engine.Denied) // trusted, but it supports another value
+	try("acme", engine.Ready)
+	src := r.Reg.Sources["bankcheck"]
+	src.Domains = []string{"bank", "vendor"}
+	r.Reg.Sources["bankcheck"] = src
+	try("acme", engine.Held) // the vendor could alter it too
+	r.Ok(r.Reg.Validate())
+	r.Reg.Trusted = []string{"bank", "bank"}
+	if r.Reg.Validate() == nil {
+		t.Fatal("a repeated trusted domain was accepted")
 	}
 }

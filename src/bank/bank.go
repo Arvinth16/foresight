@@ -4,10 +4,11 @@ package bank
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
+	"crypto"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"foresight/src/telemetry"
 	"io"
 	"maps"
 	"net/http"
@@ -53,7 +54,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	if age := time.Now().Unix() - o.At; age > 60 || age < -60 || !sign.Verify(s.Executor, "order", o, r.Header.Get("X-Signature")) {
+	if age := time.Now().Unix() - o.At; age > maxAge || age < -maxAge || !sign.Verify(s.Executor, "order", o, r.Header.Get("X-Signature")) {
 		http.Error(w, "only the executor may instruct this bank", http.StatusForbidden)
 		return
 	}
@@ -110,13 +111,19 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprint(w, `{"ok":true}`)
 }
 
+// MaxOrderAge is how long an order stays acceptable: the bank refuses one signed longer ago (or that far
+// in the future), so after it an order still in flight can no longer take effect.
+const MaxOrderAge = 60 * time.Second
+
+const maxAge = int64(MaxOrderAge / time.Second)
+
 // ErrRejected means the provider certainly did nothing. Any other error is ambiguous.
 var ErrRejected = errors.New("provider rejected the request")
 
 type Client struct {
 	URL  string
 	HTTP *http.Client
-	Key  ed25519.PrivateKey
+	Key  crypto.Signer
 }
 
 func (c Client) do(ctx context.Context, path string, o order) (*http.Response, error) {
@@ -129,6 +136,7 @@ func (c Client) do(ctx context.Context, path string, o order) (*http.Response, e
 	req.Header.Set("X-Signature", sign.Sign(c.Key, "order", o))
 	req.Header.Set("Idempotency-Key", o.Key)
 	req.GetBody = nil // net/http must never replay this by itself
+	telemetry.Inject(ctx, req.Header)
 	return c.HTTP.Do(req)
 }
 

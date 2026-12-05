@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"foresight/src/metrics"
+	"foresight/src/telemetry"
+	"go.opentelemetry.io/otel/attribute"
 	"sync"
 	"time"
 
@@ -82,6 +85,8 @@ func (e *Executor) lease() time.Time    { return time.Now().Add(3 * e.SendTimeou
 
 // Dispatch makes the intent durable, sends, and settles. Safe to call from many workers.
 func (e *Executor) Dispatch(ctx context.Context, id string) error {
+	ctx, sp := telemetry.Start(ctx, "executor.dispatch", attribute.String("action", id))
+	defer sp.End()
 	a, err := e.Action(ctx, id)
 	if err != nil {
 		return err
@@ -248,7 +253,7 @@ func (e *Executor) voted(ctx context.Context, a Action, need int) error {
 		if s.Kind != "approve" || s.Action != a.ID || s.Digest != a.Action.Digest() || s.DiffSum != a.DiffSum || v.By == a.Agent {
 			continue
 		}
-		p, err := one[approve.Passkey](ctx, e.c("passkeys"), v.Cred)
+		p, err := e.enrolled(ctx, v)
 		if err == nil && approve.Verify(e.Reg, v, p) == nil {
 			people[v.By] = true
 		}
@@ -322,7 +327,7 @@ func (e *Executor) hold(ctx context.Context, a Action) ([]string, error) {
 	if u.MatchedCount != 1 {
 		return nil, no("insufficient funds")
 	}
-	return keys, nil
+	return keys, e.outbox(ctx, "hold", a.ID, fund, amt)
 }
 
 // refresh rehearses again after a record moved. Approvals covered other changes, so they are dropped.
@@ -344,18 +349,26 @@ func (e *Executor) send(ctx context.Context, it Intent) error {
 	eff := state.Tools[it.Action.Tool].External(it.Action.Args)
 	if eff != nil {
 		sc, stop := context.WithTimeout(ctx, e.SendTimeout)
+		sc, sp := telemetry.Start(sc, "bank.send", attribute.String("action", it.ID), attribute.String("provider", eff.Provider))
+		defer sp.End()
+		t := time.Now()
 		err := e.Sender.Send(sc, eff.Provider, it.ID, eff.Payload)
 		stop()
+		metrics.SendSeconds.Observe(time.Since(t).Seconds())
 		if e.crash("after-send") {
 			return errCrash
 		}
 		switch {
 		case err == nil:
+			metrics.Sends.WithLabelValues("ok").Inc()
 		case errors.Is(err, bank.ErrRejected) && it.Attempts == 1:
+			metrics.Sends.WithLabelValues("rejected").Inc()
 			return e.release(ctx, it, Sending, "provider rejected it", "executor")
 		case eff.Idempotent && it.Attempts < maxAttempts:
+			metrics.Sends.WithLabelValues("retry").Inc()
 			return nil // same key is retried by Sweep once the lease ends
 		default:
+			metrics.Sends.WithLabelValues("unclear").Inc()
 			return e.park(ctx, it.ID, "provider gave no clear answer")
 		}
 	}
@@ -417,6 +430,9 @@ func (e *Executor) settle(ctx context.Context, it Intent, from Phase, by string)
 			if _, err := e.c("funds").UpdateOne(ctx, bson.M{"_id": fund}, bson.M{"$inc": bson.M{"held": -amt}}); err != nil {
 				return err
 			}
+			if err := e.outbox(ctx, "settle", it.ID, fund, amt); err != nil {
+				return err
+			}
 		}
 		return e.move(ctx, it.ID, []Phase{from}, bson.M{"phase": Settled, "settled_at": time.Now().UTC()}, "settled", by, it.DiffSum)
 	})
@@ -425,6 +441,9 @@ func (e *Executor) settle(ctx context.Context, it Intent, from Phase, by string)
 			return e.incident(ctx, "settle", it.ID, "records do not match what was reserved")
 		}
 		return e.park(ctx, it.ID, "commit did not match rehearsal")
+	}
+	if err == nil {
+		metrics.Settled.Inc()
 	}
 	return err
 }
@@ -440,7 +459,7 @@ func (e *Executor) unread(ctx context.Context, it Intent) error {
 
 // release returns money, limits and locks. The mandate stays used.
 func (e *Executor) release(ctx context.Context, it Intent, from Phase, why, by string) error {
-	return e.tx(ctx, func(ctx context.Context) error {
+	err := e.tx(ctx, func(ctx context.Context) error {
 		cur, err := one[Intent](ctx, e.c("intents"), it.ID)
 		if err != nil {
 			return err
@@ -461,6 +480,9 @@ func (e *Executor) release(ctx context.Context, it Intent, from Phase, why, by s
 			if _, err := e.c("funds").UpdateOne(ctx, bson.M{"_id": fund}, bson.M{"$inc": bson.M{"held": -amt, "available": amt}}); err != nil {
 				return err
 			}
+			if err := e.outbox(ctx, "release", it.ID, fund, amt); err != nil {
+				return err
+			}
 			for _, k := range cur.Spend {
 				if _, err := e.c("spend").UpdateOne(ctx, bson.M{"_id": k}, bson.M{"$inc": bson.M{"pence": -amt, "n": int64(-1)}}); err != nil {
 					return err
@@ -469,6 +491,10 @@ func (e *Executor) release(ctx context.Context, it Intent, from Phase, why, by s
 		}
 		return e.move(ctx, it.ID, []Phase{from}, bson.M{"phase": Aborted, "reason": why}, "aborted", by, why)
 	})
+	if err == nil {
+		metrics.Released.Inc()
+	}
+	return err
 }
 
 // each runs f over items with bounded parallelism.

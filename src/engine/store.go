@@ -86,7 +86,7 @@ func Open(ctx context.Context, uri, db string, reg *registry.Registry, extra ...
 
 // Indexes is run by the owner account, not by services.
 func (s *Store) Indexes(ctx context.Context) error {
-	for _, c := range []string{"actions", "audit", "contracts", "revoked", "stops", "epochs", "evidence", "anchors", "passkeys", "records", "funds", "spend", "uses", "cooling", "intents", "documents", "served", "incidents", "deposits", "record_puts", "applied"} {
+	for _, c := range []string{"actions", "audit", "contracts", "revoked", "stops", "epochs", "evidence", "anchors", "passkeys", "records", "funds", "spend", "uses", "cooling", "intents", "documents", "served", "incidents", "deposits", "record_puts", "applied", "outbox", "enrolments"} {
 		if err := s.DB.CreateCollection(ctx, c); err != nil && !exists(err) {
 			return err
 		}
@@ -97,12 +97,14 @@ func (s *Store) Indexes(ctx context.Context) error {
 	for c, ks := range map[string][]mongo.IndexModel{
 		"actions": {{Keys: bson.D{{Key: "phase", Value: 1}, {Key: "not_before", Value: 1}}}, {Keys: bson.D{{Key: "phase", Value: 1}, {Key: "checked", Value: 1}}},
 			{Keys: bson.D{{Key: "created_at", Value: -1}}}, {Keys: bson.D{{Key: "agent", Value: 1}, {Key: "phase", Value: 1}}}},
-		"audit":     {{Keys: bson.D{{Key: "action", Value: 1}, {Key: "n", Value: 1}}, Options: options.Index().SetUnique(true)}},
-		"evidence":  {{Keys: bson.D{{Key: "tx_key", Value: 1}, {Key: "source", Value: 1}, {Key: "field", Value: 1}, {Key: "seq", Value: -1}}, Options: options.Index().SetUnique(true)}},
-		"anchors":   {{Keys: bson.D{{Key: "field", Value: 1}, {Key: "key", Value: 1}, {Key: "seq", Value: -1}}, Options: options.Index().SetUnique(true)}},
-		"intents":   {{Keys: bson.D{{Key: "state", Value: 1}, {Key: "lease", Value: 1}}}, {Keys: bson.D{{Key: "checked", Value: 1}}}},
-		"documents": {{Keys: bson.D{{Key: "tx_key", Value: 1}}}},
-		"served":    {{Keys: bson.D{{Key: "agent", Value: 1}, {Key: "tx_key", Value: 1}}}},
+		"audit":      {{Keys: bson.D{{Key: "action", Value: 1}, {Key: "n", Value: 1}}, Options: options.Index().SetUnique(true)}},
+		"evidence":   {{Keys: bson.D{{Key: "tx_key", Value: 1}, {Key: "source", Value: 1}, {Key: "field", Value: 1}, {Key: "seq", Value: -1}}, Options: options.Index().SetUnique(true)}},
+		"anchors":    {{Keys: bson.D{{Key: "field", Value: 1}, {Key: "key", Value: 1}, {Key: "seq", Value: -1}}, Options: options.Index().SetUnique(true)}},
+		"intents":    {{Keys: bson.D{{Key: "state", Value: 1}, {Key: "lease", Value: 1}}}, {Keys: bson.D{{Key: "checked", Value: 1}}}},
+		"documents":  {{Keys: bson.D{{Key: "tx_key", Value: 1}}}},
+		"served":     {{Keys: bson.D{{Key: "agent", Value: 1}, {Key: "tx_key", Value: 1}}}},
+		"outbox":     {{Keys: bson.D{{Key: "sent", Value: 1}, {Key: "seq", Value: 1}}}},
+		"enrolments": {{Keys: bson.D{{Key: "cred", Value: 1}}}, {Keys: bson.D{{Key: "passkey.user", Value: 1}}}},
 	} {
 		if _, err := s.c(c).Indexes().CreateMany(ctx, ks); err != nil {
 			return err
@@ -330,21 +332,73 @@ func (s *Store) Resume(ctx context.Context, sw policy.Switch) error {
 	})
 }
 
+// PutPasskey files a registration (unsigned) or an administrator-signed enrolment. Both are inserts:
+// the gateway's login may add records but never change or remove one, so it cannot lock an approver out.
 func (s *Store) PutPasskey(ctx context.Context, p approve.Passkey) error {
-	if p.Sig != "" && !sign.Verify(s.Reg.Admin, "passkey", p.Body(), p.Sig) {
-		return errors.New("passkey signature is invalid")
-	}
-	f := bson.M{"_id": p.ID}
-	if p.Sig == "" { // a registration may not replace an enrolled key
+	if p.Sig == "" {
 		_, err := s.c("passkeys").InsertOne(ctx, p)
 		return err
 	}
-	_, err := s.c("passkeys").ReplaceOne(ctx, f, p, options.Replace().SetUpsert(true))
+	if !sign.Verify(s.Reg.Admin, "passkey", p.Body(), p.Sig) {
+		return errors.New("passkey signature is invalid")
+	}
+	_, err := s.c("enrolments").InsertOne(ctx, enrolment{ID: p.ID + "/" + sign.Digest("passkey", p.Body())[:16], Cred: p.ID, Passkey: p})
+	if mongo.IsDuplicateKeyError(err) {
+		return nil // the same enrolment filed twice
+	}
 	return err
 }
 
+type enrolment struct {
+	ID      string          `bson:"_id"`
+	Cred    string          `bson:"cred"`
+	Passkey approve.Passkey `bson:"passkey"`
+}
+
+// enrolled returns the administrator-signed passkey a vote names. Only signed enrolments count, and the
+// pending registrations a stolen gateway login could add are never read here.
+func (s *Store) enrolled(ctx context.Context, v approve.Vote) (approve.Passkey, error) {
+	es, err := many[enrolment](ctx, s.c("enrolments"), bson.M{"cred": v.Cred}, options.Find().SetLimit(20))
+	if err != nil {
+		return approve.Passkey{}, err
+	}
+	var found []approve.Passkey
+	for _, e := range es {
+		if p := e.Passkey; p.ID == v.Cred && p.User == v.By && sign.Verify(s.Reg.Admin, "passkey", p.Body(), p.Sig) {
+			found = append(found, p)
+		}
+	}
+	for _, p := range found { // the one that signed this vote, if any does
+		if approve.Verify(s.Reg, v, p) == nil {
+			return p, nil
+		}
+	}
+	if len(found) > 0 {
+		return found[0], nil
+	}
+	return approve.Passkey{}, errors.New("passkey is not enrolled")
+}
+
+// Passkeys lists a person's enrolled passkeys, then registrations still waiting for the administrator.
 func (s *Store) Passkeys(ctx context.Context, user string) ([]approve.Passkey, error) {
-	return many[approve.Passkey](ctx, s.c("passkeys"), bson.M{"user": user}, options.Find().SetLimit(20))
+	es, err := many[enrolment](ctx, s.c("enrolments"), bson.M{"passkey.user": user}, options.Find().SetLimit(20))
+	if err != nil {
+		return nil, err
+	}
+	out, seen := []approve.Passkey{}, map[string]bool{}
+	for _, e := range es {
+		if sign.Verify(s.Reg.Admin, "passkey", e.Passkey.Body(), e.Passkey.Sig) && !seen[e.Cred] {
+			out, seen[e.Cred] = append(out, e.Passkey), true
+		}
+	}
+	ps, err := many[approve.Passkey](ctx, s.c("passkeys"), bson.M{"user": user}, options.Find().SetLimit(20))
+	for _, p := range ps {
+		if !seen[p.ID] {
+			p.Sig = "" // a registration is never shown as enrolled
+			out = append(out, p)
+		}
+	}
+	return out, err
 }
 
 func (s *Store) Record(ctx context.Context, id string) (state.Record, error) {
@@ -408,4 +462,19 @@ func (s *Store) Delegate(ctx context.Context, by string, c contract.Contract) er
 		return ErrNotFound // do not reveal other agents' mandates
 	}
 	return s.PutContract(ctx, c)
+}
+
+// MovePasskeys copies administrator-signed passkeys from the old place (signed records in passkeys)
+// into enrolments, so approvers keep working after an upgrade. Run by init-db as the owner.
+func (s *Store) MovePasskeys(ctx context.Context) error {
+	ps, err := many[approve.Passkey](ctx, s.c("passkeys"), bson.M{"sig": bson.M{"$exists": true, "$ne": ""}})
+	if err != nil {
+		return err
+	}
+	for _, p := range ps {
+		if err := s.PutPasskey(ctx, p); err != nil {
+			return err
+		}
+	}
+	return nil
 }

@@ -2,13 +2,17 @@ package main
 
 import (
 	"context"
+	"crypto"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"foresight/src/metrics"
+	"foresight/src/vault"
 	"log/slog"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"foresight/src/auth"
@@ -48,8 +52,22 @@ func client(timeout time.Duration) (*http.Client, error) {
 	return &http.Client{Timeout: timeout, Transport: &http.Transport{TLSClientConfig: t, MaxIdleConnsPerHost: 64}}, err
 }
 
+// reg loads the administrator-signed registry. The administrator's public key is pinned separately:
+// ADMIN_KEY (base64), or the file ADMIN_KEY_FILE (default config/local/admin.pub).
 func reg() (*registry.Registry, error) {
-	return registry.Load(env("REGISTRY", "config/local/registry.json"))
+	pin := os.Getenv("ADMIN_KEY")
+	if pin == "" {
+		b, err := os.ReadFile(env("ADMIN_KEY_FILE", "config/local/admin.pub"))
+		if err != nil {
+			return nil, errors.New("ADMIN_KEY, the administrator's public key, is required")
+		}
+		pin = strings.TrimSpace(string(b))
+	}
+	var k sign.Key
+	if err := k.UnmarshalText([]byte(pin)); err != nil {
+		return nil, err
+	}
+	return registry.LoadSigned(env("REGISTRY", "config/local/registry.json"), k)
 }
 
 func store(ctx context.Context) (*engine.Store, error) {
@@ -92,6 +110,11 @@ func runGateway(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if f := os.Getenv("ISSUERS"); f != "" { // upstream platforms for RFC 8693 token exchange
+		if err := au.LoadIssuers(f); err != nil {
+			return err
+		}
+	}
 	st, err := store(ctx)
 	if err != nil {
 		return err
@@ -125,11 +148,62 @@ func runGateway(ctx context.Context) error {
 	if dir := os.Getenv("CONSOLE_DIR"); dir != "" {
 		g.Static = http.FileServer(http.Dir(dir))
 	}
-	return listen(ctx, env("ADDR", "127.0.0.1:8088"), g.Handler())
+	h := g.Handler()
+	if addr := os.Getenv("CONSOLE_ADDR"); addr != "" { // HTTPS for people's browsers; ADDR stays for in-cluster scrapes
+		go func() {
+			if err := listenTLS(ctx, addr, h, os.Getenv("CONSOLE_CERT"), os.Getenv("CONSOLE_KEY")); err != nil {
+				slog.Error("console", "err", err)
+			}
+		}()
+	}
+	return listen(ctx, env("ADDR", "127.0.0.1:8088"), h)
+}
+
+func listenTLS(ctx context.Context, addr string, h http.Handler, cert, key string) error {
+	s := &http.Server{Addr: addr, Handler: h, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: time.Minute, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS13}}
+	go func() {
+		<-ctx.Done()
+		c, stop := context.WithTimeout(context.Background(), 10*time.Second)
+		defer stop()
+		s.Shutdown(c)
+	}()
+	if err := s.ListenAndServeTLS(cert, key); !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
+
+// signer is the service's key: in Vault when VAULT_ADDR is set (the private key never leaves it),
+// otherwise the local seed. Either way it must be the key the signed registry names for this service.
+func signer(ctx context.Context, name, seedEnv string, want func(*registry.Registry) sign.Key) (crypto.Signer, error) {
+	var k crypto.Signer
+	if addr := os.Getenv("VAULT_ADDR"); addr != "" {
+		h, err := client(10 * time.Second)
+		if err != nil {
+			return nil, err
+		}
+		if k, err = vault.Open(ctx, addr, os.Getenv("VAULT_TOKEN"), name, h); err != nil {
+			return nil, err
+		}
+	} else {
+		s, err := sign.Seed(os.Getenv(seedEnv))
+		if err != nil {
+			return nil, err
+		}
+		k = s
+	}
+	r, err := reg()
+	if err != nil {
+		return nil, err
+	}
+	if !sign.Public(k).Equal(want(r)) {
+		return nil, fmt.Errorf("the %s key is not the one the registry names", name)
+	}
+	return k, nil
 }
 
 func runPolicy(ctx context.Context) error {
-	k, err := sign.Seed(os.Getenv("POLICY_SEED"))
+	k, err := signer(ctx, "policy", "POLICY_SEED", func(r *registry.Registry) sign.Key { return r.Policy })
 	if err != nil {
 		return err
 	}
@@ -144,7 +218,7 @@ func runPolicy(ctx context.Context) error {
 }
 
 func runExecutor(ctx context.Context) error {
-	k, err := sign.Seed(os.Getenv("EXECUTOR_SEED"))
+	k, err := signer(ctx, "executor", "EXECUTOR_SEED", func(r *registry.Registry) sign.Key { return r.Executor })
 	if err != nil {
 		return err
 	}
@@ -177,13 +251,16 @@ func runExecutor(ctx context.Context) error {
 			time.Sleep(5 * time.Second)
 		}
 	}()
-	go listen(ctx, env("ADDR", "127.0.0.1:8092"), http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "ok") }))
+	health := http.NewServeMux()
+	health.Handle("GET /metrics", metrics.Handler()) // counts only, no values
+	health.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "ok") })
+	go listen(ctx, env("ADDR", "127.0.0.1:8092"), health)
 	queue.Work(ctx, rd, e, 16, 2*time.Second)
 	return nil
 }
 
 func runSealer(ctx context.Context) error {
-	k, err := sign.Seed(os.Getenv("SEALER_SEED"))
+	k, err := signer(ctx, "sealer", "SEALER_SEED", func(r *registry.Registry) sign.Key { return r.Sealer })
 	if err != nil {
 		return err
 	}

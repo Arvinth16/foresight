@@ -2,6 +2,7 @@
 package sign
 
 import (
+	"crypto"
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/base64"
@@ -19,13 +20,18 @@ func msg(kind string, v any) ([]byte, bool) {
 	return append([]byte(prefix+kind+"\n"), b...), err == nil
 }
 
-// Sign returns "" for a value with no canonical form; an empty signature never verifies.
-func Sign(k ed25519.PrivateKey, kind string, v any) string {
+// Sign returns "" for a value with no canonical form, or when the signer fails; an empty signature
+// never verifies. k is a local key (ed25519.PrivateKey) or a key manager that signs remotely (vault.Key).
+func Sign(k crypto.Signer, kind string, v any) string {
 	m, ok := msg(kind, v)
-	if !ok {
+	if !ok || k == nil {
 		return ""
 	}
-	return base64.StdEncoding.EncodeToString(ed25519.Sign(k, m))
+	s, err := k.Sign(nil, m, crypto.Hash(0)) // Ed25519 signs the message itself, not a digest
+	if err != nil || len(s) != ed25519.SignatureSize {
+		return ""
+	}
+	return base64.StdEncoding.EncodeToString(s)
 }
 
 func Verify(pub Key, kind string, v any, sig string) bool {
@@ -67,4 +73,10 @@ func Seed(s string) (ed25519.PrivateKey, error) {
 	return ed25519.NewKeyFromSeed(b), nil
 }
 
-func Public(k ed25519.PrivateKey) Key { return Key(k.Public().(ed25519.PublicKey)) }
+// Public is the signer's public key, or nil if it is not an Ed25519 key.
+func Public(k crypto.Signer) Key {
+	p, _ := k.Public().(ed25519.PublicKey)
+	return Key(p)
+}
+
+func (k Key) Equal(o Key) bool { return len(k) > 0 && string(k) == string(o) }
