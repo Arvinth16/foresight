@@ -87,7 +87,7 @@ func TestCompromisedGateway(t *testing.T) {
 			return bson.M{"phase": engine.Ready, "votes": []approve.Vote{v, w}}
 		},
 		"own passkey": func(r *rig.Rig, a engine.Action) bson.M {
-			m := r.Enrol("mallory") // the rig signs as the administrator; undo that, then forge as the attacker would
+			m := r.Enrol("mallory")                  // the rig signs as the administrator; undo that, then forge as the attacker would
 			real, _ := r.In.Passkeys(ctx, "mallory") // her real key, so her assertion verifies; only the enrolment is forged
 			r.In.DB.Collection("enrolments").DeleteMany(ctx, bson.M{"cred": m.ID})
 			fake := approve.Passkey{ID: m.ID, User: "mallory", Key: real[0].Key}
