@@ -74,6 +74,12 @@ func TestCompromisedGateway(t *testing.T) {
 		"one real vote": func(r *rig.Rig, a engine.Action) bson.M {
 			return bson.M{"phase": engine.Ready, "votes": []approve.Vote{r.Ballot("ann", a, "approve")}}
 		},
+		"another approver's passkey, own assertion": func(r *rig.Rig, a engine.Action) bson.M {
+			v := r.Ballot("ann", a, "approve")
+			w := v // names ben and ben's real passkey, but carries ann's assertion
+			w.By, w.Cred = "ben", r.Pass["ben"].ID
+			return bson.M{"phase": engine.Ready, "votes": []approve.Vote{v, w}}
+		},
 		"one vote copied": func(r *rig.Rig, a engine.Action) bson.M {
 			v := r.Ballot("ann", a, "approve")
 			w := v
@@ -82,9 +88,11 @@ func TestCompromisedGateway(t *testing.T) {
 		},
 		"own passkey": func(r *rig.Rig, a engine.Action) bson.M {
 			m := r.Enrol("mallory") // the rig signs as the administrator; undo that, then forge as the attacker would
+			real, _ := r.In.Passkeys(ctx, "mallory") // her real key, so her assertion verifies; only the enrolment is forged
 			r.In.DB.Collection("enrolments").DeleteMany(ctx, bson.M{"cred": m.ID})
-			fake := approve.Passkey{ID: m.ID, User: "mallory"}
-			r.In.DB.Collection("enrolments").InsertOne(ctx, bson.M{"_id": m.ID + "/x", "cred": m.ID, "passkey": approve.Passkey{ID: m.ID, User: "mallory", Key: fake.Key, Sig: sign.Sign(r.Keys["po"], "passkey", fake)}})
+			fake := approve.Passkey{ID: m.ID, User: "mallory", Key: real[0].Key}
+			fake.Sig = sign.Sign(r.Keys["po"], "passkey", fake.Body())
+			r.In.DB.Collection("enrolments").InsertOne(ctx, bson.M{"_id": m.ID + "/x", "cred": m.ID, "passkey": fake})
 			return bson.M{"phase": engine.Ready, "votes": []approve.Vote{r.Ballot("ann", a, "approve"), r.Ballot("mallory", a, "approve")}}
 		},
 		"forged ruling": func(r *rig.Rig, a engine.Action) bson.M {

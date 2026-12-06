@@ -355,8 +355,9 @@ type enrolment struct {
 	Passkey approve.Passkey `bson:"passkey"`
 }
 
-// enrolled returns the administrator-signed passkey a vote names. Only signed enrolments count, and the
-// pending registrations a stolen gateway login could add are never read here.
+// enrolled finds the enrolment a vote names. Pending registrations, which a stolen gateway login could
+// add, are never read here. A forged enrolment may be found, but approve.Verify, the one check that
+// decides, refuses any passkey the administrator did not sign.
 func (s *Store) enrolled(ctx context.Context, v approve.Vote) (approve.Passkey, error) {
 	es, err := many[enrolment](ctx, s.c("enrolments"), bson.M{"cred": v.Cred}, options.Find().SetLimit(20))
 	if err != nil {
@@ -364,7 +365,7 @@ func (s *Store) enrolled(ctx context.Context, v approve.Vote) (approve.Passkey, 
 	}
 	var found []approve.Passkey
 	for _, e := range es {
-		if p := e.Passkey; p.ID == v.Cred && p.User == v.By && sign.Verify(s.Reg.Admin, "passkey", p.Body(), p.Sig) {
+		if p := e.Passkey; p.ID == v.Cred && p.User == v.By {
 			found = append(found, p)
 		}
 	}

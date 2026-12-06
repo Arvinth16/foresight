@@ -5,7 +5,7 @@
   "foresight"
  ],
  "timezone": "browser",
- "refresh": "5s",
+ "refresh": "30s",
  "time": {
   "from": "now-15m",
   "to": "now"

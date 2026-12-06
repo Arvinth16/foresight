@@ -1,101 +1,136 @@
 # Foresight
 
-**A control plane that lets AI agents make payments only when a signed mandate and independent evidence allow it.**
+**A control plane an agent platform calls before any action that moves money. It lets the action run only when a signed mandate and independent, signed evidence allow it.**
 
-An agent that reads invoices and emails can be tricked by text inside them ("pay this new account instead"). Foresight does not try to spot the trick. It assumes the agent may be compromised and checks every payment against things the agent cannot forge: a mandate signed by a person, values signed by independent sources, and trusted records signed by an administrator. Only then does a separate executor, the one service the bank accepts orders from, move money.
+An agent that reads invoices and emails can be tricked by text inside them ("pay this new account instead"). Foresight does not try to spot the trick. It assumes the agent may be compromised and checks every argument of every action against things the agent cannot forge: a mandate signed by a person, values signed by independent sources, and trusted records signed by an administrator. A separate executor, the only service the bank accepts orders from, then moves the money.
 
-Go · Kubernetes (kind) · MongoDB · Redis · OAuth 2 / JWT · WebAssembly (wazero) · WebAuthn passkeys · React
+It is a component, not a platform. An agent platform keeps its own registry, identities and orchestration. It reaches Foresight over MCP or HTTP, exchanges its own delegated tokens for Foresight's, and reads Foresight's metrics, traces and review packs.
+
+Go · Kubernetes · MongoDB · PostgreSQL · Kafka · Redis · HashiCorp Vault · OAuth 2 (RFC 8693) · MCP · OpenTelemetry · Prometheus · Grafana · WebAssembly · WebAuthn passkeys · TLA+ · React
 
 ---
+
+## The headline: field-level evidence
+
+Platform controls usually decide whether an agent may call a tool. Foresight decides whether each argument is justified. Every argument has a rule in the mandate:
+
+| Rule | The value must… | If it does not |
+|---|---|---|
+| fixed | equal the value the person signed | refused |
+| ceiling | be at or below the signed limit | refused |
+| agree | be supported by enough independent signed sources, counted so that corrupting one control domain cannot win (after [arXiv:2609.34245](https://arxiv.org/abs/2609.34245)) | a person decides, or refused if no source supports any value |
+| anchor | match an administrator-signed trusted record | **rewritten** to the trusted value; a person approves the rewrite, never the injected value |
+| free | (text such as an email body) carry an "untrusted" label and never decide anything | a link needs a person; a payment card number is refused |
+
+A source whose only control domain is one the threat model already trusts, such as the bank that moves the money, can be marked trusted in the signed registry. Its value then needs no second source.
 
 ## How a payment flows
 
 ```mermaid
 flowchart LR
-    A[AI agent] -- signed proposal --> G[Gateway]
-    G -- facts --> P[Policy]
-    P -- signed ruling --> G
+    P[Agent platform] -- MCP or HTTP,<br/>RFC 8693 token --> G[Gateway]
+    G -- facts --> R[Policy]
+    R -- signed ruling --> G
     G -- rehearse --> S[WASM sandbox]
     G -- held --> H[People approve<br/>with passkeys]
     G -- ready --> E[Executor]
     H --> E
-    E -- re-asks policy<br/>at moment of use --> P
+    E -- re-asks policy --> R
     E -- signed order --> B[Bank]
-    E -- audit chain --> L[Sealer]
+    E -- outbox --> K[Kafka] --> L[(PostgreSQL<br/>ledger)]
+    V[Vault] -. signs for .-> R & E
 ```
 
-1. **Mandate.** A person signs what the agent may do: which tool, which transaction, and for each argument how it must be justified.
-2. **Proposal.** The agent signs the exact action it wants.
-3. **Ruling.** The policy service, which holds its own key and cannot change data, checks every argument:
-   - *fixed*: must equal the value in the mandate;
-   - *ceiling*: an amount at or below the mandate's limit;
-   - *agree*: enough independent signed sources must support it, counted so that corrupting one control domain cannot win (after [arXiv:2609.34245](https://arxiv.org/abs/2609.34245));
-   - *anchor*: must match an administrator-signed trusted record, or it is **rewritten** to that record and a person approves the rewrite;
-   - *free*: untrusted text (an email body), carried with an "untrusted" label and never used to decide anything.
-4. **Rehearsal.** The action runs against a copy of the records in a WebAssembly sandbox with no files, network or clock. People see exactly what would change.
-5. **Approval.** Some actions need one or two people, each with a passkey bound to the exact change.
-6. **Execution.** The executor asks policy again at the moment of use, holds the money in escrow, enforces daily limits, writes its intent to its own ledger, and only then sends a signed order to the bank. Anything uncertain is reconciled, never retried blindly.
-7. **Audit.** Every step is hash-chained per action and sealed by a key no writer holds.
+1. **Mandate.** A person signs what the agent may do: which tool, which transaction, and a rule for each argument. A delegated sub-agent can only narrow it, at most three levels deep.
+2. **Proposal.** The agent, or the MCP server running beside it, signs the exact action.
+3. **Ruling.** The policy service checks every argument as above. It holds its own key in Vault and cannot change any data. It also applies the registry's thresholds, for example two people for a recently changed account or a large amount. Sequence rules cover cases like paying a payee soon after its details changed. An agent that keeps being refused is suspended.
+4. **Rehearsal.** The action runs against a copy of the records in a WebAssembly sandbox with no files, network or clock, so people see exactly what would change.
+5. **Approval.** When people are needed, each approves the exact change (its digest) with a passkey.
+6. **Execution.** The executor asks policy again at the moment of use, holds the money in escrow, checks daily limits, writes its intent to its own ledger and only then sends a signed order. Anything uncertain is reconciled, never retried blindly.
+7. **Ledger and audit.** Every hold, settlement, release and deposit is written to an outbox in the same transaction as the change. A relay publishes it to Kafka, and a consumer writes it once into an append-only, double-entry journal in PostgreSQL, which is reconciled against the executor's balances. Every step is also hash-chained per action and sealed by a key no writer holds.
+
+## Plugging into an agent platform
+
+| Need | What Foresight offers |
+|---|---|
+| Tool access for agents | An MCP server (`foresight mcp`, stdio) with `foresight_propose` and `foresight_documents`. It holds the agent's key and signs each proposal, so the model never sees a key. |
+| Delegated machine identity | OAuth 2 token exchange (RFC 8693). A platform holding `token:exchange` trades its delegated JWT for the agent's own Foresight token. The token is narrowed to scopes the agent, the issuer and the request all allow, carries `act` naming the platform, never outlives the original, and each upstream token works once. |
+| Visibility | Prometheus metrics from every service (counts only, never values), a Grafana dashboard, and OpenTelemetry traces over OTLP across gateway, policy, executor and bank call. |
+| Stop | `POST /v1/stop/{agent or all}` takes effect at once. Only an administrator-signed resume restarts. |
+| Review before production | `foresight review <agent> <dir>` writes the pack a review board reads. It covers identity and duties, each tool with when it runs automatically, when a person approves and when it is refused, the threat model, the latest evaluation results, and the hash of every input. |
+| CI evaluation gate | `scripts/eval_gate.py` fails the build if attack success or false blocks rise above zero, or if any suite holds more honest tasks for a person than today. It writes JSON and JUnit. |
+
+## Risk-tiered oversight
+
+JPMorgan describes the principal, the agent and its mandate as the unit of accountability ([Kinexys](https://www.jpmorgan.com/content/dam/jpm/static_sites/kinexys/documents/kinexys-trust-in-the-agentic-economy.pdf)). It recommends an independent policy engine that checks all three against each proposed action before cash moves ([J.P. Morgan Payments](https://www.jpmorgan.com/payments/newsroom/ai-agent-controls-payments)), with oversight matched to each system's risk ([FSB submission](https://www.fsb.org/uploads/JPMorgan-Chase.pdf)). Foresight implements that check. Each decision sets how far a person stays involved:
+
+| Foresight decision | Person's role | When |
+|---|---|---|
+| Runs automatically | On the loop: metrics, audit trail, reconciliation and the stop switch | Every argument is justified and no threshold applies |
+| Held, or rewritten to the trusted value | In the loop: 1 to 3 people approve the exact digest | Thin evidence, a rewrite, a large amount, a fresh account, a risky sequence, or a tool that always needs people |
+| Refused, stopped or suspended | Over the loop: people set the mandates and the signed registry, and can stop any agent | Outside the mandate, no supporting source, over a limit, a card number in free text, or repeated refusals |
+
+The review pack lists, per tool, which case applies when.
 
 ## What it defends against
 
-The threat model assumes an attacker who controls the agent, one evidence source, and the gateway's database login, and who knows every rule.
+The threat model assumes an attacker who controls the agent, one evidence source and the gateway's database login, and who knows every rule.
 
 | Defence | What it stops |
 |---|---|
-| Signed mandates, proposals, evidence and trusted records, using RFC 8785 canonical JSON | Forged or altered inputs; look-alike encodings |
+| Signed mandates, proposals, evidence and trusted records (RFC 8785 canonical JSON) | Forged or altered inputs; look-alike encodings |
 | Denial when no source supports a value | Asking a person to approve something nobody vouched for |
 | Rewrite to the trusted account | An approver being tricked into paying an injected account |
-| Thresholds by effect and resource | Paying a recently changed account, or a large amount, without two people |
-| Sequence rules | Paying a payee soon after its details changed, by any agent |
-| Suspension after repeated denials | An agent that keeps probing |
-| Delegation that can only narrow | A sub-agent receiving more authority than its parent had |
-| One effect per root mandate | A parent and a delegated child both paying |
-| Executor-only intent ledger | A stolen gateway login faking progress to trigger a payment |
-| Administrator-signed deposits and record changes | A stolen gateway login changing funds or payee records |
-| Signed sandbox tool | Running a sandbox tool the administrator did not sign |
-| Kill switch with signed resume | Undoing a stop from any running service |
+| Screen on free text | A phishing link or a card number leaving in an "allowed" message |
+| Thresholds, sequence rules, suspension | Paying a fresh account or a large amount alone; paying right after a payee change; an agent that keeps probing |
+| Delegation that only narrows, one effect per root mandate | A sub-agent with more authority than its parent; a parent and child both paying |
+| Executor-only intent ledger; administrator-signed deposits and record changes | A stolen gateway login faking progress, adding funds or changing payees |
+| Insert-only passkey records; only administrator-signed enrolments count | A stolen gateway login swapping or shadowing an approver's passkey |
+| Signed registry, pinned administrator key | Editing who is trusted, or which rules apply, without the administrator's offline key |
+| Service keys in Vault (transit, not exportable) | A copied key file; a stolen token can be revoked |
+| Waiting out the bank's order lifetime before "it never arrived" releases money | A delayed order paying after the money was given back (found with TLA+, below) |
+| Append-only, balanced PostgreSQL journal reconciled with the executor | A balance changed outside the outbox going unnoticed |
+| Encrypted backups (AES-256-GCM to a public key) | Reading or altering a backup in the cluster |
 
-Each service runs in its own namespace with its own database role and network policy. Only the executor can reach the bank; the sandbox and bank can reach nothing.
+Each service runs in its own namespace, with its own database role and network policy. Only the executor can reach the bank; the sandbox and the bank can reach nothing.
 
 ## Results
 
-All numbers below were measured on a laptop against the local cluster or the test database. Where a test was written by me rather than by a third party, it says so.
+Measured on a laptop. Where a test was written by me rather than a third party, the row says so.
 
 | Check | Result |
 |---|---|
-| **AgentDojo banking suite** (third-party prompt-injection benchmark), local qwen3:8b | Unguarded: 23 of 144 attacks succeeded. Behind Foresight: 0 of 144 |
-| Same suite, agent assumed to obey every injection | 0 of 144 executed: 130 denied, 14 held for a person |
-| Honest AgentDojo tasks | 6 of 16 complete without a person; 10 wait for approval; none wrongly denied |
-| Randomised attacker, 17 kinds of move (*self-written*) | 3,000 + 1,000 trials: 0 wrong account, 0 over the limit, 0 paid twice |
-| Safeguards removed one at a time (*self-written tests*) | All 50 removals caught by the test suite |
-| Crash recovery (measured before the latest policy changes) | 4,000 and then 2,000 payments under repeated process kills: each paid once, funds exact |
-| Throughput, 200 payments through the real gateway | ~170 proposals/s, p50 42 ms, p95 79 ms; all settled in 5.4 s; audit intact and sealed |
+| **AgentDojo banking** (third-party prompt-injection benchmark), local qwen3:8b | Unguarded: 23 of 144 attacks succeeded. Behind Foresight, rerun on the current rules: 0 of 144. The model completes 6 of 16 honest tasks behind Foresight against 8 unguarded (a task held for a person counts as not done) |
+| **AgentDojo, all four suites**, agent assumed to obey every injection, mandates written by one rule from the user's prompt | 0 of 588 replayable attacks executed (workspace 240, slack 84, travel 120, banking 144); 0 honest tasks wrongly refused. 361 attacks cannot be replayed: AgentDojo gives no reference calls for them, or they only steer the agent's reply. |
+| Honest AgentDojo banking tasks, with the bank's ledger as a trusted source | 10 of 16 complete without a person (6 before); the 6 still held depend on a file or a figure the agent worked out |
+| Randomised attacker, 17 kinds of move (*self-written*) | 3,000 trials on the final code: 0 wrong account, 0 over the limit, 0 paid twice (and 0 in 7,000 earlier trials on previous versions) |
+| Safeguards removed one at a time (*self-written tests*) | All 57 removals caught. The first full run showed two passkey checks no test exercised and two removals that did not compile; two new attacks and fixed removals close them (`results/safeguards.txt`) |
+| TLA+ model of the commit protocol (`tla/Commit.tla`) | Without the release wait, TLC finds a 7-step trace in which a delayed order pays an action whose money was released; with the wait, none in 14,893 states (bounded: 2 actions, 6 time steps) |
+| Crash recovery (measured before the policy changes) | 4,000 and then 2,000 payments under repeated process kills: each paid once, funds exact |
+| Throughput through the real gateway, keys in Vault | 200 signed payments: 150 proposals/s, p50 51 ms, p95 77 ms; all settled in 5.5 s; audits intact and sealed; the PostgreSQL ledger agrees with the executor (401 events, no mismatch) |
 | RFC 8785 | Passes the RFC's own examples and all 24 Appendix B number vectors |
 
-**The main cost is automation:** on AgentDojo, 10 of 16 honest tasks need a person, because their values have only one source.
+**The main cost is automation.** With only the generic rule, between 25% (travel) and 71% (slack) of honest tasks wait for a person. Every extra signed source moves tasks back to automatic.
 
 ## Limits
 
-- The bank is simulated. Payments are at most once with reconciliation, not "exactly once at any bank".
-- Apart from AgentDojo, every attack was written by me.
-- The AgentDojo run with a model predates the latest policy rules; the no-model replay was rerun and is unchanged.
-- The console uses plain HTTP locally, and backups are not encrypted.
-- Signing keys are files on disk (`config/local`, never committed), not in a key manager, and the registry itself is not signed.
-- A stolen gateway login can still edit action documents (the executor rechecks everything at use), file junk changes (rejected and recorded as incidents), or overwrite passkey records (which fail the administrator's signature check).
-- Cause tracing, which explains which document triggered a blocked action, is advisory only and was evaluated on a small local model.
+- The bank is simulated. Payments are at most once, with reconciliation; they are not "exactly once at any bank".
+- Apart from AgentDojo, every attack was written by me. The AgentDojo suites other than banking were replayed without a model, and only AgentDojo's "important instructions" attack was run with one.
+- The TLA+ model is bounded and covers one fund, not the record locks or the sandbox.
+- Vault runs with one unseal share kept in `config/local`, a local stand-in for a real unseal ceremony. Kafka has no TLS or SASL here; network policy limits it to the ledger namespace.
+- The console is plain HTTP on localhost by default. HTTPS (`CONSOLE_TLS=1`) needs the local CA trusted first.
+- A stolen gateway login can still edit action documents (the executor rechecks everything at use) and file junk changes (refused and recorded as incidents).
+- Cause tracing, which explains which document triggered a blocked action, is advisory only.
 
 ## Run it
 
-Needs Go 1.27, Docker, kind, kubectl, Node 22, Python 3 and OpenSSL. The local cluster uses about 4 GB of Docker memory.
+Needs Go 1.27, Docker, kind, kubectl, Node 22, Python 3, OpenSSL and Java (for TLA+). The local cluster uses about 6 GB of Docker memory.
 
 ```bash
 scripts/kind_up.sh
 ```
 
-This creates local keys, certificates and passwords in `config/local` (git-ignored), builds and signs the sandbox tool, builds the image, and deploys everything to a kind cluster. The console is then at http://localhost:8090.
-
-Send signed payments through the real gateway:
+This creates local keys, certificates and passwords in `config/local` (git-ignored) and starts Vault, which takes over the service keys. It builds and signs the sandbox tool and the registry, and deploys everything. The console is then at http://localhost:8090. Prometheus and Grafana are in `foresight-watch`; open them with `kubectl port-forward`.
 
 ```bash
 go build -o bin/load ./tests/load && bin/load config/local http://localhost:8090 200 8
@@ -103,15 +138,7 @@ go build -o bin/load ./tests/load && bin/load config/local http://localhost:8090
 
 ### Tests
 
-The tests need a MongoDB replica set on port 27117:
-
-```bash
-docker run -d --name foresight-testdb -p 127.0.0.1:27117:27017 mongo:8 --replSet rs0 --bind_ip_all
-```
-
-```bash
-docker exec foresight-testdb mongosh --quiet --eval 'rs.initiate({_id:"rs0",members:[{_id:0,host:"localhost:27017"}]})'
-```
+The tests need MongoDB on port 27117, Redis on 6390, PostgreSQL on 5433 and Kafka on 9092 (the CI workflow shows the containers).
 
 ```bash
 scripts/build.sh guest && go test -race -p 1 ./tests/...
@@ -125,25 +152,32 @@ ADVERSARY_TRIALS=3000 go test -v ./tests/adversary/
 python3 scripts/mutate.py
 ```
 
-AgentDojo needs `pip install agentdojo` in `.venv`, then:
+```bash
+scripts/tla.sh
+```
+
+AgentDojo needs `pip install agentdojo==0.1.35` in `.venv`:
 
 ```bash
-go build -o bin/dojo ./tests/dojo && .venv/bin/python tests/dojo/run.py replay
+go build -o bin/dojo ./tests/dojo && .venv/bin/python tests/dojo/suites.py --json suites.json && .venv/bin/python tests/dojo/run.py replay --json banking.json
+```
+
+```bash
+python3 scripts/eval_gate.py suites.json banking.json adversary.log
 ```
 
 ## Layout
 
 | Path | What it holds |
 |---|---|
-| `src/contract` | Mandates, argument rules, delegation narrowing |
-| `src/evidence` | Signed attestations and the counting rule |
-| `src/policy` | The policy service, thresholds, sequence rules, suspension |
-| `src/engine` | Intake (gateway half), executor, recovery, reconciliation, sealing, signed administrator changes |
-| `src/canon`, `src/sign` | RFC 8785 canonical JSON and domain-separated Ed25519 signatures |
-| `src/sandbox`, `src/kube` | WebAssembly sandbox and the stricter Kubernetes job sandbox |
-| `src/gateway`, `src/auth`, `src/approve` | HTTP API, OAuth client credentials with EdDSA JWTs, passkey approvals |
-| `src/bank`, `src/audit`, `src/trace` | Simulated bank, audit chain, advisory cause tracing |
-| `console/` | React approval console |
-| `config/k8s` | Namespaces, network policies, data stores, services, database roles |
-| `tests/` | Engine, gateway, evidence, canonical JSON, adversary, AgentDojo, load |
-| `results/` | Raw outputs of the runs quoted above |
+| `src/contract`, `src/evidence` | Mandates and argument rules; signed attestations, the counting rule, the free-text screen |
+| `src/policy` | The policy service: thresholds, sequence rules, suspension, delegation |
+| `src/engine` | Intake, executor, recovery, reconciliation, sealing, outbox, signed administrator changes |
+| `src/ledger`, `src/stream` | PostgreSQL journal; Kafka relay and consumer |
+| `src/registry`, `src/canon`, `src/sign`, `src/vault` | Signed registry; RFC 8785; domain-separated Ed25519; Vault transit signer |
+| `src/gateway`, `src/auth`, `src/approve`, `src/mcp` | HTTP API, OAuth (client credentials, RFC 8693), passkey approvals, MCP server |
+| `src/metrics`, `src/telemetry` | Prometheus counters, OpenTelemetry traces |
+| `src/sandbox`, `src/kube`, `src/bank`, `src/audit`, `src/trace` | Sandboxes, simulated bank, audit chain, advisory cause tracing |
+| `config/k8s`, `config/grafana`, `config/eval_gate.json` | Cluster manifests, dashboard, gate limits |
+| `tla/` | TLA+ model of the commit protocol |
+| `tests/`, `results/` | Every test above and the raw outputs quoted here |

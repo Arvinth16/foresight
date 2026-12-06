@@ -71,7 +71,7 @@ spec:
           image: "grafana/grafana:latest"
           imagePullPolicy: Never
           env: [{name: GF_AUTH_ANONYMOUS_ENABLED, value: "true"}, {name: GF_AUTH_ANONYMOUS_ORG_ROLE, value: Viewer}, {name: GF_AUTH_DISABLE_LOGIN_FORM, value: "true"}, {name: GF_USERS_ALLOW_SIGN_UP, value: "false"}, {name: GF_ANALYTICS_REPORTING_ENABLED, value: "false"}, {name: GF_ANALYTICS_CHECK_FOR_UPDATES, value: "false"}, {name: GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH, value: /dashboards/foresight.json}, {name: GF_PATHS_PROVISIONING, value: /etc/grafana/provisioning}]
-          resources: {limits: {memory: 256Mi}}
+          resources: {limits: {memory: 400Mi}}
           securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
           volumeMounts:
             - {name: p, mountPath: /etc/grafana/provisioning/datasources/datasource.yaml, subPath: datasource.yaml}

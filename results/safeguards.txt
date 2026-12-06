@@ -1,5 +1,5 @@
 caught           approval count
-caught           executor passkey check
+SURVIVED         executor passkey check :: ok  	foresight/tests/engine	48.279s ok  	foresight/tests/gateway	6.266s ok  	foresight/tests/evidence	0.196s ok  	foresight/tests/registry	0.172s 
 caught           epoch check
 caught           policy deny at commit
 caught           daily limit
@@ -8,44 +8,59 @@ caught           approved diff binding
 caught           reader protection
 caught           no blind email retry
 caught           votes before cooling
-caught           agent signature
-caught           revocation
-caught           evidence signature
-caught           ledger comparison
-caught           transform rewrite
-caught           thresholds
-caught           sequence deny
-caught           delegation narrowing at intake
-caught           bank signature
 caught           cooling-off
-caught           mandate signature
-caught           kill switch
-caught           passkey enrolment
-caught           seal prefix
-caught           free text label
-caught           people approve a transform
-caught           fresh account match
-caught           delegation narrowing at ruling
-caught           delegation signature at intake
-caught           commit rules on the signed action
 caught           two people resolve
+caught           agent signature
+caught           mandate signature
 caught           contract floor
+caught           revocation
+caught           kill switch
 caught           resume signature
+caught           evidence signature
+SURVIVED         passkey enrolment :: ok  	foresight/tests/engine	41.074s ok  	foresight/tests/gateway	4.770s ok  	foresight/tests/evidence	0.233s ok  	foresight/tests/registry	0.220s 
 caught           stop on mismatch
+caught           ledger comparison
+caught           seal prefix
 caught           deny with no evidence
+caught           deny with no trusted record
+caught           free text label
 caught           free text length
+caught           transform rewrite
+caught           people approve a transform
 caught           suspension
+caught           thresholds
+caught           fresh account match
 caught           sequence same-thing match
+caught           sequence deny
+does not compile wait out the order life (tla) :: ests/gateway [build failed] ok  	foresight/tests/evidence	0.192s ok  	foresight/tests/registry	0.170s FAIL # foresight/src/engine src/engine/recover.go:9:2: "foresight/src/bank" imported and not used 
+does not compile card number in free text :: ht/tests/gateway [build failed] FAIL	foresight/tests/evidence [build failed] ok  	foresight/tests/registry	0.173s FAIL # foresight/src/evidence src/evidence/freetext.go:18:9: declared and not used: m 
+caught           link in free text
+caught           registry signature
+caught           enrolment signature at filing
+caught           only trusted domains removed
+caught           trusted domain validation
+caught           delegation narrowing at ruling
 caught           delegation signature at ruling
+caught           delegation narrowing at intake
+caught           delegation signature at intake
 caught           parent revocation
+caught           one effect per root mandate
+caught           commit rules on the signed action
 caught           sandbox tool pin
-
-[exited with code 0]
-caught           deny with no trusted record (after the test was isolated)
-caught           one effect per root mandate (after the test was isolated)
 caught           deposit signature
-caught           record change signature (after its test was dated to now)
+caught           record change signature
 caught           deposit applied once
 caught           older record change ignored
 caught           record in use waits
-full rerun of all 48 on 2026-12-04: not caught: none
+caught           bad filing cannot stall sweep
+caught           bad filing rejected once
+caught           bank signature
+not caught: ['executor passkey check', 'passkey enrolment', 'wait out the order life (tla)', 'card number in free text']
+exit 0
+
+# 2026-12-06 rerun after adding two attacks (another approver's passkey with one's own assertion; a forged enrolment carrying a real key) and making two mutations compile:
+caught           executor passkey check
+caught           passkey enrolment
+caught           wait out the order life (tla)
+caught           card number in free text
+not caught: none (57 of 57)
