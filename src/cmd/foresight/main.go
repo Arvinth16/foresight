@@ -145,6 +145,7 @@ func run(ctx context.Context, cmd string, args []string) error {
 		}
 		t, _ := sign.Public(k).MarshalText()
 		fmt.Println(string(t))
+		return nil
 	case "hash":
 		fmt.Println(auth.Hash(args[0]))
 		return nil
