@@ -1,0 +1,13 @@
+=== RUN   TestStripeTestMode
+    stripe_test.go:147: paid act_live_fbfa1ecb1ac0 once in Stripe test mode
+--- PASS: TestStripeTestMode (1.26s)
+PASS
+ok  	foresight/tests/stripe	1.395s
+
+== In the kind cluster, executor routed to Stripe test mode (2026-12-07), bin/load config/local http://localhost:8090 200 8
+inflated amount:  denied contradicts the mandate or evidence <nil>
+proposed 200 in 1.2s = 164/s  p50 41ms  p95 102ms  max 167ms  client retries 0
+final map[settled:200] map[] after 6.6s
+audit intact 200/200, fully sealed 200, incidents 0
+Stripe's own listing afterwards: 200 PaymentIntents for 200 distinct actions, all succeeded, none charged twice.
+Earlier, before the fixes: the scratch image had no CA roots (200 held in 'sending', nothing charged), then Stripe answered 429 under 16 workers. After both fixes the 200 held payments completed once each.

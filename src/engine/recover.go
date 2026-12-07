@@ -32,6 +32,11 @@ func (e *Executor) Sweep(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if ids, err := e.waiting(ctx); err == nil { // held with votes, or cancelled: admit moves them on
+		for _, id := range ids {
+			due = append(due, Action{ID: id})
+		}
+	}
 	// One bad action must not stop the recovery of money already on its way.
 	first := each(e.Workers, due, func(a Action) error { return e.Dispatch(ctx, a.ID) })
 	open, err := many[Intent](ctx, e.c("intents"), bson.M{"$or": bson.A{bson.M{"state": "open", "lease": bson.M{"$lte": now}}, bson.M{"state": "parked"}}}, lim)

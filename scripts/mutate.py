@@ -3,7 +3,7 @@ import pathlib, shutil, subprocess, sys, tempfile
 root = pathlib.Path(__file__).resolve().parent.parent
 M = [
  ("src/engine/execute.go", "	if len(people) < need {", "	if false {", "approval count"),
- ("src/engine/execute.go", "approve.Verify(e.Reg, v, p) == nil {\n			people[v.By] = true\n		}\n	}\n	if len(people) < need", "p.ID != \"-\" {\n			people[v.By] = true\n		}\n	}\n	if len(people) < need", "executor passkey check"),
+ ("src/engine/execute.go", "approve.Verify(e.Reg, v, p) == nil {\n			people[v.By] = true\n		}\n	}\n	if len(people) < need", "(approve.Verify(e.Reg, v, p) == nil || p.ID != \"-\") {\n			people[v.By] = true\n		}\n	}\n	if len(people) < need", "executor passkey check"),
  ("src/engine/execute.go", "		if got != want {", "		if got != want && false {", "epoch check"),
  ("src/engine/execute.go", 'if r.Decision.Verdict == evidence.Deny {\n		return no("policy', 'if false {\n		return no("policy', "policy deny at commit"),
  ("src/engine/execute.go", '"pence": bson.M{"$lte": x.cap - amt}, ', '', "daily limit"),
@@ -61,6 +61,10 @@ M = [
  ("src/engine/recover.go", "admin := e.ApplyAdmin(ctx) //", "var admin error\n\tif err := e.ApplyAdmin(ctx); err != nil {\n\t\treturn err\n\t} //", "bad filing cannot stall sweep"),
  ("src/engine/admin.go", 'return e.reject(ctx, "deposit/"+d.ID, err)', "return err", "bad filing rejected once"),
  ("src/bank/bank.go", '|| !sign.Verify(s.Executor, "order", o, r.Header.Get("X-Signature"))', "", "bank signature"),
+ # insert-only actions: only the executor moves a phase, after verifying the votes itself
+ ("src/engine/votes.go", "if a.Phase != Held || e.voted(ctx, a, a.Ruling.Approvals) != nil {", "if a.Phase != Held {", "admit needs verified votes"),
+ ("src/engine/votes.go", "\tif a.Phase != from {\n\t\treturn ErrConflict\n\t}\n", "\tif false && a.Phase != from {\n\t\treturn ErrConflict\n\t}\n", "vote only while it is open"),
+ ("src/engine/votes.go", 'return e.move(ctx, a.ID, []Phase{Held, Ready}, bson.M{"phase": Aborted, "reason": "cancelled by " + c.By}, "cancelled", c.By, "")', "_ = c\n\t\t\treturn nil", "cancel applied"),
 ]
 only = sys.argv[1:]
 alive = []
@@ -73,7 +77,7 @@ for f, a, b, name in M:
     if s.count(a) < 1: print("NOT FOUND", name); alive.append(name); continue
     p.write_text(s.replace(a, b, 1))
     if f == "src/engine/execute.go": subprocess.run(["sh", "-c", "command -v goimports >/dev/null && goimports -w " + str(p)])
-    r = subprocess.run(["go", "test", "-vet=off", "-failfast", "./tests/engine/", "./tests/gateway/", "./tests/evidence/", "./tests/registry/", "-run", "^Test[^CH]|TestContract|TestCompromised|TestChanges|TestHigh|TestCooling|TestRace"], cwd=d, capture_output=True, text=True)
+    r = subprocess.run(["go", "test", "-vet=off", "-failfast", "./tests/engine/", "./tests/gateway/", "./tests/evidence/", "./tests/registry/", "-run", "^Test[^CH]|TestContract|TestCompromised|TestChanges|TestHigh|TestCooling|TestRace|TestCancel"], cwd=d, capture_output=True, text=True)
     out = r.stdout + r.stderr
     state = "SURVIVED" if r.returncode == 0 else ("does not compile" if "build failed" in out else "caught")
     if state != "caught": alive.append(name)

@@ -1,0 +1,6 @@
+# Only the two framework examples need these; foresight_mcp.py uses the standard library.
+openai-agents==0.26.2
+langchain-openai==1.8.7
+langchain-mcp-adapters==0.3.2
+langgraph==1.2.25
+mcp==1.30.0

@@ -1,0 +1,68 @@
+caught           approval count
+does not compile executor passkey check :: /gateway [build failed] ok  	foresight/tests/evidence	0.215s ok  	foresight/tests/registry	0.194s FAIL # foresight/src/engine src/engine/execute.go:13:2: "foresight/src/approve" imported and not used 
+caught           epoch check
+caught           policy deny at commit
+caught           daily limit
+caught           funds check
+caught           approved diff binding
+caught           reader protection
+caught           no blind email retry
+caught           votes before cooling
+caught           cooling-off
+caught           two people resolve
+caught           agent signature
+caught           mandate signature
+caught           contract floor
+caught           revocation
+caught           kill switch
+caught           resume signature
+caught           evidence signature
+SURVIVED         passkey enrolment :: ok  	foresight/tests/engine	60.723s ok  	foresight/tests/gateway	9.459s ok  	foresight/tests/evidence	0.203s ok  	foresight/tests/registry	0.177s 
+caught           stop on mismatch
+caught           ledger comparison
+caught           seal prefix
+caught           deny with no evidence
+caught           deny with no trusted record
+caught           free text label
+caught           free text length
+caught           transform rewrite
+caught           people approve a transform
+caught           suspension
+caught           thresholds
+caught           fresh account match
+caught           sequence same-thing match
+caught           sequence deny
+caught           wait out the order life (tla)
+caught           card number in free text
+caught           link in free text
+caught           registry signature
+caught           enrolment signature at filing
+caught           only trusted domains removed
+caught           trusted domain validation
+caught           delegation narrowing at ruling
+caught           delegation signature at ruling
+caught           delegation narrowing at intake
+caught           delegation signature at intake
+caught           parent revocation
+caught           one effect per root mandate
+caught           commit rules on the signed action
+caught           sandbox tool pin
+caught           deposit signature
+caught           record change signature
+caught           deposit applied once
+caught           older record change ignored
+caught           record in use waits
+caught           bad filing cannot stall sweep
+caught           bad filing rejected once
+caught           bank signature
+caught           admit needs verified votes
+does not compile vote only while it is open :: FAIL	foresight/tests/gateway [build failed] ok  	foresight/tests/evidence	0.205s ok  	foresight/tests/registry	0.177s FAIL # foresight/src/engine src/engine/votes.go:62:2: declared and not used: from 
+does not compile cancel applied :: ] FAIL	foresight/tests/gateway [build failed] ok  	foresight/tests/evidence	0.194s ok  	foresight/tests/registry	0.168s FAIL # foresight/src/engine src/engine/votes.go:121:2: declared and not used: c 
+not caught: ['executor passkey check', 'passkey enrolment', 'vote only while it is open', 'cancel applied']
+
+# rerun after fixing three mutations that did not compile and moving forged votes into the votes collection in TestCompromisedGateway:
+caught           executor passkey check
+caught           passkey enrolment
+caught           vote only while it is open
+caught           cancel applied
+not caught: none (60 of 60)

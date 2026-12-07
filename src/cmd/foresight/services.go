@@ -242,7 +242,17 @@ func runExecutor(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	e := &engine.Executor{Store: st, Policy: pc, Runner: fast, Sender: bank.Client{URL: env("BANK_URL", "http://127.0.0.1:8089"), HTTP: h, Key: k}, SendTimeout: 5 * time.Second, Workers: 16}
+	var send engine.Sender = bank.Client{URL: env("BANK_URL", "http://127.0.0.1:8089"), HTTP: h, Key: k}
+	timeout := 5 * time.Second
+	if f := os.Getenv("STRIPE_KEY_FILE"); f != "" { // payments go to Stripe's test mode; email stays simulated
+		s, err := bank.LoadStripe(f)
+		if err != nil {
+			return err
+		}
+		send, timeout = bank.Route{Bank: s, Other: send}, 20*time.Second // a real API over the internet
+		slog.Info("payments go to Stripe test mode")
+	}
+	e := &engine.Executor{Store: st, Policy: pc, Runner: fast, Sender: send, SendTimeout: timeout, Workers: 16}
 	go func() {
 		for ctx.Err() == nil {
 			if err := e.Reconcile(ctx); err != nil && ctx.Err() == nil {

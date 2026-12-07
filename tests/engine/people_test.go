@@ -108,7 +108,14 @@ func TestCompromisedGateway(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			r := rig.New(t)
 			a := risky(r, "i1")
-			r.In.DB.Collection("actions").UpdateOne(ctx, bson.M{"_id": a.ID}, bson.M{"$set": f(r, a)})
+			set := f(r, a)
+			if vs, ok := set["votes"].([]approve.Vote); ok { // votes live in their own insert-only collection
+				for i, v := range vs {
+					r.In.DB.Collection("votes").InsertOne(ctx, bson.M{"_id": fmt.Sprintf("%s/forged%d", a.ID, i), "action": a.ID, "by": v.By, "at": time.Now(), "vote": v})
+				}
+				delete(set, "votes")
+			}
+			r.In.DB.Collection("actions").UpdateOne(ctx, bson.M{"_id": a.ID}, bson.M{"$set": set})
 			r.Ex.Dispatch(ctx, a.ID)
 			r.Ex.Sweep(ctx)
 			if r.Bank.Count() != 0 {
@@ -136,8 +143,13 @@ func TestApprovalDoesNotSurviveDrift(t *testing.T) {
 	r.Ok(r.Record("invoices/i1", map[string]string{"status": "open", "payee_id": "acme", "paid": "1"}))
 	r.Ok(r.Ex.Dispatch(ctx, a.ID))
 	n := r.Phase(a.ID, engine.Held)
-	if len(n.Votes) != 0 || r.Bank.Count() != 0 {
-		t.Fatal("old approvals kept")
+	for _, v := range n.Votes { // votes are insert-only: the old ones stay on file, but none binds the new diff
+		if v.Statement.DiffSum == n.DiffSum {
+			t.Fatal("old approval still matches")
+		}
+	}
+	if r.Bank.Count() != 0 {
+		t.Fatal("paid on old approvals")
 	}
 }
 

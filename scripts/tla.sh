@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../tla"
 JAR=${TLA_JAR:-$HOME/.local/share/tla/tla2tools.jar}
-run() { java -XX:+UseParallelGC -cp "$JAR" tlc2.TLC -workers auto -deadlock -metadir "$(mktemp -d)" -config "Commit_$1.cfg" Commit.tla; }
+run() { java -XX:+UseParallelGC -cp "$JAR" tlc2.TLC -workers auto -deadlock -metadir "$(mktemp -d)" -config "Commit_$1.cfg" MC.tla; }
 if run FALSE > ../results/tla_without_wait.txt 2>&1; then echo "TLC found no race without the wait: the model no longer shows it"; exit 1; fi
 grep -q "NoPaymentWithoutEscrow is violated" ../results/tla_without_wait.txt
 echo "without the wait: TLC finds the race (results/tla_without_wait.txt)"

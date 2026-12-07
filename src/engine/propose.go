@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"time"
 
-	"foresight/src/approve"
+	"foresight/src/audit"
 	"foresight/src/contract"
 	"foresight/src/evidence"
 	"foresight/src/policy"
@@ -59,14 +59,18 @@ func (e *Intake) Propose(ctx context.Context, agent string, in contract.Action, 
 	if err != nil {
 		return Action{}, err
 	}
-	a := Action{ID: newID(), Agent: agent, Action: in, Asked: in, AgentSig: agentSig, Phase: Proposed, Task: task, Context: docs, CreatedAt: time.Now().UTC(), Votes: []approve.Vote{}}
-	if _, err := e.c("actions").InsertOne(ctx, a); err != nil {
-		return a, err
-	}
-	finish := func(p Phase, set bson.M, reason string) (Action, error) {
-		set["phase"], set["reason"] = p, reason
+	a := Action{ID: newID(), Agent: agent, Action: in, Asked: in, AgentSig: agentSig, Phase: Proposed, Task: task, Context: docs, CreatedAt: time.Now().UTC()}
+	// The action is filed once, already ruled and rehearsed: the gateway's login can insert it but never edit it.
+	finish := func(p Phase, reason string) (Action, error) {
+		a.Phase, a.Reason = p, reason
+		ev := audit.New(a.ID, 1, string(p), agent, reason, "")
+		a.AuditN, a.AuditHead = ev.N, ev.Hash
 		if err := e.tx(ctx, func(ctx context.Context) error {
-			return e.move(ctx, a.ID, []Phase{Proposed}, set, string(p), agent, reason)
+			if _, err := e.c("actions").InsertOne(ctx, a); err != nil {
+				return err
+			}
+			_, err := e.c("audit").InsertOne(ctx, ev)
+			return err
 		}); err != nil {
 			return a, err
 		}
@@ -77,17 +81,17 @@ func (e *Intake) Propose(ctx context.Context, agent string, in contract.Action, 
 	}
 	r, err := e.Policy.Rule(ctx, policy.Ask{ActionID: a.ID, Agent: agent, Action: in, AgentSig: agentSig})
 	if err != nil {
-		return finish(Aborted, bson.M{}, "policy service unavailable")
+		return finish(Aborted, "policy service unavailable")
 	}
 	if err := r.Check(e.Reg, a.ID, r.Digest); err != nil {
-		return finish(Aborted, bson.M{}, err.Error())
+		return finish(Aborted, err.Error())
 	}
-	set := bson.M{"ruling": r, "action": r.Action, "digest": r.Digest}
+	a.Ruling, a.Action, a.Digest = r, r.Action, r.Digest
 	if r.Decision.Verdict == evidence.Deny {
-		return finish(Denied, set, "contradicts the mandate or evidence")
+		return finish(Denied, "contradicts the mandate or evidence")
 	}
 	if n, err := e.c("uses").CountDocuments(ctx, bson.M{"_id": r.Root}); err != nil || n > 0 || r.Root == "" {
-		return finish(Denied, set, "mandate already used")
+		return finish(Denied, "mandate already used")
 	}
 	run := e.Runner
 	if r.Approvals > 0 && e.Strict != nil {
@@ -95,17 +99,16 @@ func (e *Intake) Propose(ctx context.Context, agent string, in contract.Action, 
 	}
 	o, vs, err := e.rehearse(ctx, run, a.ID, r.Action)
 	if err != nil {
-		return finish(Aborted, set, "rehearsal could not run: "+err.Error())
+		return finish(Aborted, "rehearsal could not run: "+err.Error())
 	}
 	if o.Error != "" {
-		return finish(Denied, set, "rehearsal failed: "+o.Error)
+		return finish(Denied, "rehearsal failed: "+o.Error)
 	}
-	set["changes"], set["versions"], set["diff_sum"] = o.Changes, vs, state.DiffDigest(o.Changes)
-	set["not_before"] = time.Now()
+	a.Changes, a.Versions, a.DiffSum, a.NotBefore = o.Changes, vs, state.DiffDigest(o.Changes), time.Now()
 	if r.Approvals > 0 {
-		return finish(Held, set, fmt.Sprintf("needs %d approval(s)", r.Approvals))
+		return finish(Held, fmt.Sprintf("needs %d approval(s)", r.Approvals))
 	}
-	return finish(Ready, set, "")
+	return finish(Ready, "")
 }
 
 // read returns exactly the documents this gateway served the agent for this transaction.
@@ -156,66 +159,6 @@ func (s *Store) records(ctx context.Context, a contract.Action) ([]state.Record,
 		return
 	})
 	return recs, err
-}
-
-// Vote records one person's passkey approval. The executor verifies it again for itself.
-func (e *Intake) Vote(ctx context.Context, id string, v approve.Vote) error {
-	ready := false
-	err := e.tx(ctx, func(ctx context.Context) error {
-		ready = false
-		a, err := e.Action(ctx, id)
-		if err != nil {
-			return err
-		}
-		want := approve.Statement{Kind: v.Statement.Kind, Action: id, Digest: a.Digest, DiffSum: a.DiffSum, Expires: v.Statement.Expires}
-		if v.Statement != want || v.By == a.Agent {
-			return ErrConflict
-		}
-		from, need := Held, a.Ruling.Approvals
-		switch v.Statement.Kind {
-		case "approve":
-		case "happened", "not-happened":
-			from, need = Unknown, 2
-		default:
-			return errors.New("unknown statement")
-		}
-		p, err := e.enrolled(ctx, v)
-		if err != nil {
-			return err
-		}
-		if err := approve.Verify(e.Reg, v, p); err != nil {
-			return err
-		}
-		votes := []approve.Vote{}
-		for _, o := range a.Votes {
-			if o.By != v.By { // one live vote per person
-				votes = append(votes, o)
-			}
-		}
-		votes = append(votes, v)
-		n := 0
-		for _, o := range votes {
-			if o.Statement.Kind == v.Statement.Kind {
-				n++
-			}
-		}
-		set := bson.M{"votes": votes}
-		if from == Held && n >= need {
-			set["phase"], set["reason"], ready = Ready, "", true
-		}
-		return e.move(ctx, id, []Phase{from}, set, v.Statement.Kind, v.By, v.Cred)
-	})
-	if err == nil && ready && e.Notify != nil {
-		e.Notify(id)
-	}
-	return err
-}
-
-// Cancel withdraws an action at any point before it starts leaving.
-func (e *Intake) Cancel(ctx context.Context, id, by string) error {
-	return e.tx(ctx, func(ctx context.Context) error {
-		return e.move(ctx, id, []Phase{Held, Ready}, bson.M{"phase": Aborted, "reason": "cancelled by " + by}, "cancelled", by, "")
-	})
 }
 
 // Facts implements policy.Reader. Epochs are read in the same snapshot as everything else.

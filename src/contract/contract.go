@@ -182,7 +182,7 @@ func (c Contract) Canonicalise(a Action) (Action, error) {
 		return a, errors.New("action is not the one the contract authorises")
 	}
 	if len(a.Args) != len(c.Fields) {
-		return a, errors.New("arguments do not match the contract")
+		return a, c.mismatch(a)
 	}
 	out := Action{a.ContractID, a.Tool, map[string]string{}}
 	for n, f := range c.Fields {
@@ -274,3 +274,29 @@ func narrower(c, p Field) error {
 }
 
 func sorted(s []string) []string { s = slices.Clone(s); slices.Sort(s); return s }
+
+// mismatch names the arguments the mandate does not cover and the ones it needs, so an honest agent can
+// retry correctly. It names fields only, never values the agent was not given.
+func (c Contract) mismatch(a Action) error {
+	var extra, missing []string
+	for n := range a.Args {
+		if _, ok := c.Fields[n]; !ok {
+			extra = append(extra, n)
+		}
+	}
+	for n := range c.Fields {
+		if _, ok := a.Args[n]; !ok {
+			missing = append(missing, n)
+		}
+	}
+	slices.Sort(extra)
+	slices.Sort(missing)
+	msg := "arguments do not match the contract"
+	if len(extra) > 0 {
+		msg += "; not allowed: " + strings.Join(extra, ", ")
+	}
+	if len(missing) > 0 {
+		msg += "; required: " + strings.Join(missing, ", ")
+	}
+	return errors.New(msg)
+}

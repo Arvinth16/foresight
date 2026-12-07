@@ -33,7 +33,7 @@ P
   bin/foresight sign-registry $L/seeds/admin $L/registry.json
 fi
 ADMIN_KEY=$(bin/foresight pub $L/seeds/admin)   # pinned from the offline seed, never read from the registry
-sec() { ns=$1; n=$2; shift 2; $K -n $ns create secret generic $n "$@" --dry-run=client -o yaml | $K apply -f - >/dev/null; }
+sec() { ns=$1; n=$2; shift 2; $K -n $ns create secret generic $n "$@" --dry-run=client -o yaml | $K apply --server-side --force-conflicts -f - >/dev/null; }  # server-side: no 256 KB annotation cap
 H=mongo-0.mongo.foresight-data.svc.cluster.local:27017,mongo-1.mongo.foresight-data.svc.cluster.local:27017,mongo-2.mongo.foresight-data.svc.cluster.local:27017
 uri() { echo "mongodb://$1:$(cat $L/mongo.$1.pw)@$H/?replicaSet=rs0&authSource=admin&tls=true&tlsCAFile=/s/ca.crt"; }
 T=$(mktemp -d); trap 'rm -rf $T' EXIT
@@ -52,8 +52,20 @@ env_ foresight-gateway gateway-env "ADMIN_KEY=$ADMIN_KEY" "MONGO_URI=$(uri gatew
 sec foresight-gateway gateway-files "${base[@]}" --from-file=$L/clients.json
 env_ foresight-policy policy-env "ADMIN_KEY=$ADMIN_KEY" "MONGO_URI=$(uri policy)" "POLICY_TOKEN=$(cat $L/policy.token)" "VAULT_ADDR=https://vault.foresight-keys:8200" "VAULT_TOKEN=$(cat $L/vault.policy.token)"
 sec foresight-policy policy-files "${base[@]}" --from-file=$L/tls/policy.crt --from-file=$L/tls/policy.key
-env_ foresight-executor executor-env "ADMIN_KEY=$ADMIN_KEY" "MONGO_URI=$(uri executor)" "REDIS_URL=$RED" "POLICY_TOKEN=$(cat $L/policy.token)" "VAULT_ADDR=https://vault.foresight-keys:8200" "VAULT_TOKEN=$(cat $L/vault.executor.token)"
-sec foresight-executor executor-files "${base[@]}"
+# With config/local/stripe_test_key (a Stripe test-mode key), payments go to Stripe's test mode and the
+# executor alone may reach the internet on 443. Without it, the simulated bank as before.
+STRIPE=(); XFILES=()
+if [ -f $L/stripe_test_key ]; then
+  # The image is FROM scratch with no CA bundle; give the executor this machine's public roots for Stripe.
+  # Internal TLS pins config/local/tls/ca.crt explicitly, so this only affects the Stripe client.
+  STRIPE=("STRIPE_KEY_FILE=/s/stripe_test_key" "SSL_CERT_FILE=/s/public_roots.pem")
+  XFILES=(--from-file=$L/stripe_test_key --from-file=public_roots.pem=/etc/ssl/cert.pem)
+  $K apply -f config/k8s/06-stripe-egress.yaml >/dev/null
+else
+  $K -n foresight-executor delete networkpolicy stripe-egress --ignore-not-found >/dev/null
+fi
+env_ foresight-executor executor-env "ADMIN_KEY=$ADMIN_KEY" "MONGO_URI=$(uri executor)" "REDIS_URL=$RED" "POLICY_TOKEN=$(cat $L/policy.token)" "VAULT_ADDR=https://vault.foresight-keys:8200" "VAULT_TOKEN=$(cat $L/vault.executor.token)" ${STRIPE[@]+"${STRIPE[@]}"}
+sec foresight-executor executor-files "${base[@]}" ${XFILES[@]+"${XFILES[@]}"}
 env_ foresight-sealer sealer-env "ADMIN_KEY=$ADMIN_KEY" "MONGO_URI=$(uri sealer)" "VAULT_ADDR=https://vault.foresight-keys:8200" "VAULT_TOKEN=$(cat $L/vault.sealer.token)"
 sec foresight-sealer sealer-files "${base[@]}"
 env_ foresight-bank bank-env "ADMIN_KEY=$ADMIN_KEY"

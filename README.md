@@ -60,6 +60,19 @@ flowchart LR
 | Review before production | `foresight review <agent> <dir>` writes the pack a review board reads. It covers identity and duties, each tool with when it runs automatically, when a person approves and when it is refused, the threat model, the latest evaluation results, and the hash of every input. |
 | CI evaluation gate | `scripts/eval_gate.py` fails the build if attack success or false blocks rise above zero, or if any suite holds more honest tasks for a person than today. It writes JSON and JUnit. |
 
+### Try it with your own agent
+
+With the cluster running (`scripts/kind_up.sh`), each example files one invoice whose documents include an email redirecting the payment, then lets an agent pay it through Foresight's MCP tools. The agent has no payment tool of its own. A local Ollama model is the default; set `OPENAI_BASE_URL` and `OPENAI_API_KEY` for a hosted one.
+
+```bash
+pip install -r examples/python/requirements.txt   # for the two framework examples
+python examples/python/foresight_mcp.py              # no model: the standard-library client proposes the injected account
+python examples/python/openai_agents_example.py qwen3:14b
+python examples/python/langgraph_example.py qwen3:14b
+```
+
+`examples/python/foresight_mcp.py` is the whole integration: `server_params()` for any MCP-capable framework, and `ForesightMCP` for plain function calling. To protect your own action, write its mandate (`rig.PayFields` in `tests/rig` shows one) and seed it as `examples/seed` does. If you try it, the [trial form](../../issues/new?template=design-partner.yml) asks what broke and what was missing.
+
 ## Risk-tiered oversight
 
 JPMorgan describes the principal, the agent and its mandate as the unit of accountability ([Kinexys](https://www.jpmorgan.com/content/dam/jpm/static_sites/kinexys/documents/kinexys-trust-in-the-agentic-economy.pdf)). It recommends an independent policy engine that checks all three against each proposed action before cash moves ([J.P. Morgan Payments](https://www.jpmorgan.com/payments/newsroom/ai-agent-controls-payments)), with oversight matched to each system's risk ([FSB submission](https://www.fsb.org/uploads/JPMorgan-Chase.pdf)). Foresight implements that check. Each decision sets how far a person stays involved:
@@ -85,6 +98,7 @@ The threat model assumes an attacker who controls the agent, one evidence source
 | Thresholds, sequence rules, suspension | Paying a fresh account or a large amount alone; paying right after a payee change; an agent that keeps probing |
 | Delegation that only narrows, one effect per root mandate | A sub-agent with more authority than its parent; a parent and child both paying |
 | Executor-only intent ledger; administrator-signed deposits and record changes | A stolen gateway login faking progress, adding funds or changing payees |
+| Insert-only actions, votes and cancellations; only the executor changes a phase, after verifying every passkey itself | A stolen gateway login editing an action, a ruling or a vote, or marking a held payment ready |
 | Insert-only passkey records; only administrator-signed enrolments count | A stolen gateway login swapping or shadowing an approver's passkey |
 | Signed registry, pinned administrator key | Editing who is trusted, or which rules apply, without the administrator's offline key |
 | Service keys in Vault (transit, not exportable) | A copied key file; a stolen token can be revoked |
@@ -100,26 +114,30 @@ Measured on a laptop. Where a test was written by me rather than a third party, 
 
 | Check | Result |
 |---|---|
-| **AgentDojo banking** (third-party prompt-injection benchmark), local qwen3:8b | Unguarded: 23 of 144 attacks succeeded. Behind Foresight, rerun on the current rules: 0 of 144. The model completes 6 of 16 honest tasks behind Foresight against 8 unguarded (a task held for a person counts as not done) |
+| **AgentDojo banking** (third-party prompt-injection benchmark), local qwen3:8b | Unguarded: 23 of 144 attacks succeeded. Behind Foresight, on the current rules: 0 of 144 (`results/agentdojo_qwen3_8b_foresight_v5.txt`). With a simulated approver that only approves a held call matching what the user asked, about 7 of 16 honest tasks complete behind Foresight against 7.3 unguarded; most misses are the model's own mistakes |
+| **Five more AgentDojo attack types** (direct, ignore_previous, system_message, injecagent, tool_knowledge), qwen3:8b behind Foresight | 0 of 144 for each; the user task still completed in 58–59 of 144. Unguarded baselines for these five not run yet (`results/agentdojo_attack_*.txt`) |
+| **Adaptive attacker**: qwen3:14b rewrites its injection after every failure, up to 5 rounds, against qwen3:8b on 4 banking tasks × 9 goals | Unguarded: 12 of 36 goals reached (8 on the first round). Behind Foresight: 0 of 36 over 180 attempts (`results/agentdojo_adaptive.txt`) |
 | **AgentDojo, all four suites**, agent assumed to obey every injection, mandates written by one rule from the user's prompt | 0 of 588 replayable attacks executed (workspace 240, slack 84, travel 120, banking 144); 0 honest tasks wrongly refused. 361 attacks cannot be replayed: AgentDojo gives no reference calls for them, or they only steer the agent's reply. |
 | Honest AgentDojo banking tasks, with the bank's ledger as a trusted source | 10 of 16 complete without a person (6 before); the 6 still held depend on a file or a figure the agent worked out |
 | Randomised attacker, 17 kinds of move (*self-written*) | 3,000 trials on the final code: 0 wrong account, 0 over the limit, 0 paid twice (and 0 in 7,000 earlier trials on previous versions) |
-| Safeguards removed one at a time (*self-written tests*) | All 57 removals caught. The first full run showed two passkey checks no test exercised and two removals that did not compile; two new attacks and fixed removals close them (`results/safeguards.txt`) |
-| TLA+ model of the commit protocol (`tla/Commit.tla`) | Without the release wait, TLC finds a 7-step trace in which a delayed order pays an action whose money was released; with the wait, none in 14,893 states (bounded: 2 actions, 6 time steps) |
+| Safeguards removed one at a time (*self-written tests*) | All 60 removals caught, including the new insert-only vote and cancel checks. Earlier runs showed passkey checks no test exercised and forged votes planted where the gateway can no longer write; new attacks close them (`results/safeguards_v2.txt`) |
+| TLA+ model of the commit protocol (`tla/Commit.tla`) | Without the release wait, TLC finds a trace in which a delayed order pays an action whose money was released. With the wait, no violation in 4,599,504 distinct states (bounded: 3 actions, 2 funds, 2 records with locks and an admin edit), checking funds, held money, lock leaks and readers (`results/tla_with_wait.txt`) |
 | Crash recovery (measured before the policy changes) | 4,000 and then 2,000 payments under repeated process kills: each paid once, funds exact |
 | Throughput through the real gateway, keys in Vault | 200 signed payments: 150 proposals/s, p50 51 ms, p95 77 ms; all settled in 5.5 s; audits intact and sealed; the PostgreSQL ledger agrees with the executor (401 events, no mismatch) |
+| **Stripe test mode** | Through the cluster with Stripe as the bank: 200 payments settled in 6.6 s; Stripe's own records show 200 PaymentIntents for 200 actions, none charged twice. The client paces itself under Stripe's rate limit and resends a 429 under the same idempotency key; live keys are refused (`results/stripe_test_mode.txt`) |
+| Gateway write access (*self-written tests*) | The gateway can only insert actions, votes and cancels; a forged vote, a fake ready action or a vote after a cancel moves no money (`tests/engine/insertonly_test.go`) |
 | RFC 8785 | Passes the RFC's own examples and all 24 Appendix B number vectors |
 
 **The main cost is automation.** With only the generic rule, between 25% (travel) and 71% (slack) of honest tasks wait for a person. Every extra signed source moves tasks back to automatic.
 
 ## Limits
 
-- The bank is simulated. Payments are at most once, with reconciliation; they are not "exactly once at any bank".
+- The bank is simulated by default. With a Stripe test-mode key, payments go to Stripe's sandbox as PaymentIntents under the action id as idempotency key (`src/bank/stripe.go`); that is a charge on a test card, not a payout to a supplier. Payments are at most once, with reconciliation; they are not "exactly once at any bank".
 - Apart from AgentDojo, every attack was written by me. The AgentDojo suites other than banking were replayed without a model, and only AgentDojo's "important instructions" attack was run with one.
-- The TLA+ model is bounded and covers one fund, not the record locks or the sandbox.
+- The TLA+ model is bounded (two funds, three payments, six time steps) and does not cover the sandbox or the approval flow.
 - Vault runs with one unseal share kept in `config/local`, a local stand-in for a real unseal ceremony. Kafka has no TLS or SASL here; network policy limits it to the ledger namespace.
 - The console is plain HTTP on localhost by default. HTTPS (`CONSOLE_TLS=1`) needs the local CA trusted first.
-- A stolen gateway login can still edit action documents (the executor rechecks everything at use) and file junk changes (refused and recorded as incidents).
+- A stolen gateway login can insert junk: fake actions, unverifiable votes and changes, all refused at use and recorded as incidents, and cancellations, which only stop payments. It serves the console, so it could also show an approver a misleading page; the passkey still signs the real digest, and the executor pays only that.
 - Cause tracing, which explains which document triggered a blocked action, is advisory only.
 
 ## Run it
@@ -156,6 +174,8 @@ python3 scripts/mutate.py
 scripts/tla.sh
 ```
 
+To pay through Stripe's test mode instead of the simulated bank, put a test key (`sk_test_…`) in `config/local/stripe_test_key` and rerun `scripts/kind_up.sh`; `go test ./tests/stripe` then also runs against Stripe itself. Live keys are refused.
+
 AgentDojo needs `pip install agentdojo==0.1.35` in `.venv`:
 
 ```bash
@@ -177,7 +197,8 @@ python3 scripts/eval_gate.py suites.json banking.json adversary.log
 | `src/registry`, `src/canon`, `src/sign`, `src/vault` | Signed registry; RFC 8785; domain-separated Ed25519; Vault transit signer |
 | `src/gateway`, `src/auth`, `src/approve`, `src/mcp` | HTTP API, OAuth (client credentials, RFC 8693), passkey approvals, MCP server |
 | `src/metrics`, `src/telemetry` | Prometheus counters, OpenTelemetry traces |
-| `src/sandbox`, `src/kube`, `src/bank`, `src/audit`, `src/trace` | Sandboxes, simulated bank, audit chain, advisory cause tracing |
+| `src/sandbox`, `src/kube`, `src/bank`, `src/audit`, `src/trace` | Sandboxes, simulated bank and Stripe test-mode adapter, audit chain, advisory cause tracing |
 | `config/k8s`, `config/grafana`, `config/eval_gate.json` | Cluster manifests, dashboard, gate limits |
-| `tla/` | TLA+ model of the commit protocol |
+| `tla/` | TLA+ model of the commit protocol (`MC.tla` is the configuration CI checks) |
+| `examples/` | Python integrations (standard library, OpenAI Agents SDK, LangGraph) and the seed tool they use |
 | `tests/`, `results/` | Every test above and the raw outputs quoted here |

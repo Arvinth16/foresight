@@ -89,6 +89,7 @@ func New(t testing.TB) *Rig {
 	r.In = &engine.Intake{Store: st, Policy: r.Pol, Runner: wasm, MaxHeld: 50}
 	r.Ex = &engine.Executor{Store: st, Policy: r.Pol, Runner: wasm, Sender: bank.Client{URL: srv.URL, HTTP: &http.Client{}, Key: r.Keys["executor"]}, SendTimeout: 150 * time.Millisecond, Workers: 8}
 	r.Seal = &engine.Sealer{Store: st, Key: r.Keys["sealer"]}
+	r.In.Notify = func(id string) { r.Ex.Admit(Ctx, id) } // as the executor's queue does: votes are admitted at once
 	for _, u := range []string{"ann", "ben", "cat"} {
 		r.Enrol(u)
 	}

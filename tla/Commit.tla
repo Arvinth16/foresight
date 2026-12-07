@@ -1,21 +1,28 @@
 ---------------------------- MODULE Commit ----------------------------
-(* Foresight's commit protocol for payments (src/engine: reserve, send, settle, release, Sweep, resolve).
+(* Foresight's commit protocol for payments (src/engine: reserve, send, settle, release, Sweep, resolve,
+   and the administrator's record changes in admin.go).
    Each step that the code runs in one MongoDB transaction is one atomic step here. Workers may stop
    at any point (a step simply never happens), messages to the bank may be delayed, lost or rejected,
    and the bank deduplicates by idempotency key and refuses an order older than MaxAge.
    Unknown outcomes are closed by two people who look at the bank (modelled as truthful at that moment).
-   WaitBeforeRelease models the guard on "two people say it never arrived". *)
+   WaitBeforeRelease models the guard on "two people say it never arrived".
+   Each action draws on one fund, writes one record (locked while the payment is in flight) and may read
+   another (counted as a reader). An administrator's record change waits while a record is in use. *)
 EXTENDS Naturals, FiniteSets
 
-CONSTANTS Acts, Funds, Lease, MaxAge, MaxAttempts, MaxTime, WaitBeforeRelease
+CONSTANTS Acts, FundNames, Recs, FundOf, WriteOf, ReadOf, Funds, Lease, MaxAge, MaxAttempts, MaxTime, MaxPuts, WaitBeforeRelease
 
-VARIABLES phase, avail, held, paid, bank, net, replies, attempts, lease, sent, now
+None == "none"
+ASSUME \A a \in Acts : FundOf[a] \in FundNames /\ WriteOf[a] \in Recs /\ ReadOf[a] \in Recs \cup {None} /\ ReadOf[a] # WriteOf[a]
 
-vars == <<phase, avail, held, paid, bank, net, replies, attempts, lease, sent, now>>
+VARIABLES phase, avail, held, paid, bank, net, replies, attempts, lease, sent, now, lock, readers, ver, seen, puts
+
+vars == <<phase, avail, held, paid, bank, net, replies, attempts, lease, sent, now, lock, readers, ver, seen, puts>>
+recs == <<lock, readers, ver, seen, puts>>
 
 Init ==
   /\ phase = [a \in Acts |-> "ready"]
-  /\ avail = Funds /\ held = 0 /\ paid = 0
+  /\ avail = [f \in FundNames |-> Funds] /\ held = [f \in FundNames |-> 0] /\ paid = [f \in FundNames |-> 0]
   /\ bank = [a \in Acts |-> FALSE]          \* the bank holds an effect under this key
   /\ net = {}                               \* orders in flight: [act, at]
   /\ replies = {}                           \* answers in flight: [act, ok]
@@ -23,106 +30,153 @@ Init ==
   /\ lease = [a \in Acts |-> 0]
   /\ sent = [a \in Acts |-> FALSE]
   /\ now = 0
+  /\ lock = [r \in Recs |-> None] /\ readers = [r \in Recs |-> 0] /\ ver = [r \in Recs |-> 0]
+  /\ seen = [a \in Acts |-> 0] /\ puts = [r \in Recs |-> 0]
 
-\* reserve: one transaction holds the money, writes the intent and moves the phase
+Free(x) == lock[x] = None /\ readers[x] = 0
+\* give the records back; Write applies the action's change to its record
+Unlock(a, write) ==
+  /\ lock' = [lock EXCEPT ![WriteOf[a]] = None]
+  /\ ver' = IF write THEN [ver EXCEPT ![WriteOf[a]] = @ + 1] ELSE ver
+  /\ readers' = IF ReadOf[a] = None THEN readers ELSE [readers EXCEPT ![ReadOf[a]] = @ - 1]
+  /\ UNCHANGED <<seen, puts>>
+
+\* reserve: one transaction checks the records are free, locks them, holds the money, writes the intent
+\* and moves the phase. A record in use means "try again later"; too little money aborts.
 Reserve(a) ==
+  LET f == FundOf[a]
+      w == WriteOf[a]
+      r == ReadOf[a]
+  IN
   /\ phase[a] = "ready"
-  /\ IF avail >= 1
-       THEN /\ phase' = [phase EXCEPT ![a] = "sending"]
-            /\ avail' = avail - 1 /\ held' = held + 1
+  /\ IF avail[f] >= 1
+       THEN /\ Free(w) /\ IF r = None THEN TRUE ELSE lock[r] = None   \* TLC splits a disjunction in an action, so guard with IF
+            /\ phase' = [phase EXCEPT ![a] = "sending"]
+            /\ avail' = [avail EXCEPT ![f] = @ - 1] /\ held' = [held EXCEPT ![f] = @ + 1]
             /\ attempts' = [attempts EXCEPT ![a] = 1]
             /\ lease' = [lease EXCEPT ![a] = now + Lease]
-            /\ UNCHANGED <<paid, bank, net, replies, sent, now>>
+            /\ lock' = [lock EXCEPT ![w] = a]
+            /\ readers' = IF r = None THEN readers ELSE [readers EXCEPT ![r] = @ + 1]
+            /\ seen' = [seen EXCEPT ![a] = ver[w]]
+            /\ UNCHANGED <<paid, bank, net, replies, sent, now, ver, puts>>
        ELSE /\ phase' = [phase EXCEPT ![a] = "aborted"]
-            /\ UNCHANGED <<avail, held, paid, bank, net, replies, attempts, lease, sent, now>>
+            /\ UNCHANGED <<avail, held, paid, bank, net, replies, attempts, lease, sent, now, recs>>
 
 \* the worker holding the lease sends the order once per attempt, with the action as its key
 Send(a) ==
   /\ phase[a] = "sending" /\ ~sent[a] /\ now < lease[a]
   /\ net' = net \cup {[act |-> a, at |-> now]}
   /\ sent' = [sent EXCEPT ![a] = TRUE]
-  /\ UNCHANGED <<phase, avail, held, paid, bank, replies, attempts, lease, now>>
+  /\ UNCHANGED <<phase, avail, held, paid, bank, replies, attempts, lease, now, recs>>
 
 Deliver(m) ==
   /\ m \in net /\ now <= m.at + MaxAge
   /\ bank' = [bank EXCEPT ![m.act] = TRUE]
   /\ net' = net \ {m}
   /\ replies' = replies \cup {[act |-> m.act, ok |-> TRUE]}
-  /\ UNCHANGED <<phase, avail, held, paid, attempts, lease, sent, now>>
+  /\ UNCHANGED <<phase, avail, held, paid, attempts, lease, sent, now, recs>>
 
 Reject(m) ==            \* the bank certainly did nothing, and says so
   /\ m \in net /\ ~bank[m.act]
   /\ net' = net \ {m}
   /\ replies' = replies \cup {[act |-> m.act, ok |-> FALSE]}
-  /\ UNCHANGED <<phase, avail, held, paid, bank, attempts, lease, sent, now>>
+  /\ UNCHANGED <<phase, avail, held, paid, bank, attempts, lease, sent, now, recs>>
 
 Drop(m) ==              \* lost, or refused as too old: no effect and no answer
   /\ m \in net
   /\ net' = net \ {m}
-  /\ UNCHANGED <<phase, avail, held, paid, bank, replies, attempts, lease, sent, now>>
+  /\ UNCHANGED <<phase, avail, held, paid, bank, replies, attempts, lease, sent, now, recs>>
 
 LoseReply(r) ==
   /\ r \in replies
   /\ replies' = replies \ {r}
-  /\ UNCHANGED <<phase, avail, held, paid, bank, net, attempts, lease, sent, now>>
+  /\ UNCHANGED <<phase, avail, held, paid, bank, net, attempts, lease, sent, now, recs>>
 
 \* settle: one transaction, only from "sending" (a late answer for a closed action does nothing)
 Settle(r) ==
-  /\ r \in replies /\ r.ok /\ phase[r.act] = "sending"
-  /\ phase' = [phase EXCEPT ![r.act] = "settled"]
-  /\ held' = held - 1 /\ paid' = paid + 1
+  LET a == r.act
+      f == FundOf[r.act]
+  IN
+  /\ r \in replies /\ r.ok /\ phase[a] = "sending"
+  /\ phase' = [phase EXCEPT ![a] = "settled"]
+  /\ held' = [held EXCEPT ![f] = @ - 1] /\ paid' = [paid EXCEPT ![f] = @ + 1]
   /\ replies' = replies \ {r}
+  /\ Unlock(a, TRUE)
   /\ UNCHANGED <<avail, bank, net, attempts, lease, sent, now>>
 
 \* a rejection on the first attempt releases the money; later ones prove nothing about earlier sends
 Release(r) ==
-  /\ r \in replies /\ ~r.ok /\ phase[r.act] = "sending" /\ attempts[r.act] = 1
-  /\ phase' = [phase EXCEPT ![r.act] = "aborted"]
-  /\ held' = held - 1 /\ avail' = avail + 1
+  LET a == r.act
+      f == FundOf[r.act]
+  IN
+  /\ r \in replies /\ ~r.ok /\ phase[a] = "sending" /\ attempts[a] = 1
+  /\ phase' = [phase EXCEPT ![a] = "aborted"]
+  /\ held' = [held EXCEPT ![f] = @ - 1] /\ avail' = [avail EXCEPT ![f] = @ + 1]
   /\ replies' = replies \ {r}
+  /\ Unlock(a, FALSE)
   /\ UNCHANGED <<paid, bank, net, attempts, lease, sent, now>>
 
 \* Sweep: an expired lease means the worker stopped; retry under the same key, or park as unknown
+\* (an unknown action keeps its records locked)
 Sweep(a) ==
   /\ phase[a] = "sending" /\ now >= lease[a]
   /\ IF attempts[a] < MaxAttempts
        THEN /\ attempts' = [attempts EXCEPT ![a] = @ + 1]
             /\ lease' = [lease EXCEPT ![a] = now + Lease]
             /\ sent' = [sent EXCEPT ![a] = FALSE]
-            /\ UNCHANGED <<phase, avail, held, paid, bank, net, replies, now>>
+            /\ UNCHANGED <<phase, avail, held, paid, bank, net, replies, now, recs>>
        ELSE /\ phase' = [phase EXCEPT ![a] = "unknown"]
-            /\ UNCHANGED <<avail, held, paid, bank, net, replies, attempts, lease, sent, now>>
+            /\ UNCHANGED <<avail, held, paid, bank, net, replies, attempts, lease, sent, now, recs>>
 
 \* resolve: two people check the bank. "It happened" settles; "it never arrived" releases the money,
 \* which is only safe once no order still in flight could be accepted.
 Resolve(a) ==
+  LET f == FundOf[a] IN
   /\ phase[a] = "unknown"
   /\ IF bank[a]
        THEN /\ phase' = [phase EXCEPT ![a] = "settled"]
-            /\ held' = held - 1 /\ paid' = paid + 1
+            /\ held' = [held EXCEPT ![f] = @ - 1] /\ paid' = [paid EXCEPT ![f] = @ + 1]
             /\ UNCHANGED avail
+            /\ Unlock(a, TRUE)
        ELSE /\ WaitBeforeRelease => now > lease[a] + MaxAge
             /\ phase' = [phase EXCEPT ![a] = "aborted"]
-            /\ held' = held - 1 /\ avail' = avail + 1
+            /\ held' = [held EXCEPT ![f] = @ - 1] /\ avail' = [avail EXCEPT ![f] = @ + 1]
             /\ UNCHANGED paid
+            /\ Unlock(a, FALSE)
   /\ UNCHANGED <<bank, net, replies, attempts, lease, sent, now>>
 
-Tick == now < MaxTime /\ now' = now + 1 /\ UNCHANGED <<phase, avail, held, paid, bank, net, replies, attempts, lease, sent>>
+\* an administrator-signed record change, applied by the executor only when nobody is using the record
+AdminPut(rc) ==
+  /\ puts[rc] < MaxPuts /\ Free(rc)
+  /\ ver' = [ver EXCEPT ![rc] = @ + 1] /\ puts' = [puts EXCEPT ![rc] = @ + 1]
+  /\ UNCHANGED <<phase, avail, held, paid, bank, net, replies, attempts, lease, sent, now, lock, readers, seen>>
+
+Tick == now < MaxTime /\ now' = now + 1 /\ UNCHANGED <<phase, avail, held, paid, bank, net, replies, attempts, lease, sent, recs>>
 
 Next ==
   \/ Tick
   \/ \E a \in Acts : Reserve(a) \/ Send(a) \/ Sweep(a) \/ Resolve(a)
   \/ \E m \in net : Deliver(m) \/ Reject(m) \/ Drop(m)
   \/ \E r \in replies : Settle(r) \/ Release(r) \/ LoseReply(r)
+  \/ \E rc \in Recs : AdminPut(rc)
 
 Spec == Init /\ [][Next]_vars
 
 \* ---- what must always hold ----
-MoneyConserved == avail + held + paid = Funds
+InFlight == {"sending", "unknown"}
+\* every fund balances on its own
+MoneyConserved == \A f \in FundNames : avail[f] + held[f] + paid[f] = Funds
 \* the bank never pays an action whose money was given back
 NoPaymentWithoutEscrow == \A a \in Acts : bank[a] => phase[a] \in {"sending", "unknown", "settled"}
 \* nothing is recorded as paid that the bank does not have
 SettledMeansPaid == \A a \in Acts : phase[a] = "settled" => bank[a]
-PaidCount == paid = Cardinality({a \in Acts : phase[a] = "settled"})
-TypeOK == avail \in 0..Funds /\ held \in 0..Funds /\ paid \in 0..Funds
+PaidCount == \A f \in FundNames : paid[f] = Cardinality({a \in Acts : FundOf[a] = f /\ phase[a] = "settled"})
+\* while a payment is in flight its record is locked to it and nobody has changed it underneath
+RecordHeld == \A a \in Acts : phase[a] \in InFlight => lock[WriteOf[a]] = a /\ ver[WriteOf[a]] = seen[a]
+\* a lock never outlives its payment, and readers are counted exactly
+NoLockLeak == \A rc \in Recs : lock[rc] # None => phase[lock[rc]] \in InFlight
+ReadersExact == \A rc \in Recs : readers[rc] = Cardinality({a \in Acts : ReadOf[a] = rc /\ phase[a] \in InFlight})
+\* every change to a record is an administrator's or exactly one settled payment's
+ChangesAccounted == \A rc \in Recs : ver[rc] = puts[rc] + Cardinality({a \in Acts : WriteOf[a] = rc /\ phase[a] = "settled"})
+TypeOK == \A f \in FundNames : avail[f] \in 0..Funds /\ held[f] \in 0..Funds /\ paid[f] \in 0..Funds
 =============================================================================

@@ -1,0 +1,50 @@
+name: I tried Foresight with my agent
+description: Tell us what happened when you put Foresight in front of a real agent. Twenty minutes, and it decides what gets built next.
+title: "[trial] "
+labels: [design-partner]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for trying it. Please leave out anything confidential: no keys, customer data or internal URLs.
+  - type: dropdown
+    id: framework
+    attributes:
+      label: Which agent did you connect?
+      options: [OpenAI Agents SDK, LangGraph / LangChain, Claude (MCP), Another MCP client, Plain function calling, Other]
+    validations: {required: true}
+  - type: input
+    id: model
+    attributes:
+      label: Which model?
+      placeholder: e.g. qwen3:14b, gpt-4.1, claude-sonnet
+  - type: dropdown
+    id: got_running
+    attributes:
+      label: Did you get one action through end to end?
+      options: [Yes, under 20 minutes, Yes, but it took longer, No]
+    validations: {required: true}
+  - type: textarea
+    id: blocked
+    attributes:
+      label: Where did you get stuck, if anywhere?
+      description: The step, the command and the error, as text.
+  - type: textarea
+    id: wrong_rulings
+    attributes:
+      label: Did Foresight block something it should have allowed, or allow something it should have blocked?
+      description: The action, the ruling Foresight gave and what you expected.
+  - type: dropdown
+    id: mandate
+    attributes:
+      label: How hard was it to write a mandate for your own action?
+      options: [Easy, Workable, Hard, I could not express what I needed]
+  - type: textarea
+    id: missing
+    attributes:
+      label: What would you need before you used it on a real workflow?
+  - type: dropdown
+    id: again
+    attributes:
+      label: Would you try the next version?
+      options: [Yes, Maybe, No]

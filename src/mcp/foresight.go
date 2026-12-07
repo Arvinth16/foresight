@@ -8,6 +8,7 @@ import (
 
 	"foresight/src/contract"
 	"foresight/src/engine"
+	"foresight/src/evidence"
 	"foresight/src/policy"
 	"foresight/src/sdk"
 	"foresight/src/sign"
@@ -45,6 +46,10 @@ func Foresight(c *sdk.Client, agent string, key crypto.Signer) []Tool {
 					why = append(why, f.Field+": "+string(f.Verdict)+" ("+f.Reason+")")
 				}
 				out["verdict"], out["fields"], out["approvals_needed"] = a.Ruling.Decision.Verdict, why, a.Ruling.Approvals
+				// State the values that will run, so the agent cannot misreport a rewrite as its own value.
+				if len(a.Ruling.Action.Args) > 0 && a.Ruling.Decision.Verdict != evidence.Deny {
+					out["will_run_with"] = a.Ruling.Action.Args
+				}
 				return out, nil
 			}},
 		{Name: "foresight_documents",

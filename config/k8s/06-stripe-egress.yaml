@@ -1,0 +1,9 @@
+# Applied only when a Stripe test key is configured: the executor, and nothing else, may open HTTPS to
+# the internet (Stripe's API). Network policies cannot name a host, so private ranges are excluded.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: stripe-egress, namespace: foresight-executor}
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress: [{to: [{ipBlock: {cidr: 0.0.0.0/0, except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16]}}], ports: [{port: 443, protocol: TCP}]}]

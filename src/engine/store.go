@@ -53,7 +53,7 @@ type Action struct {
 	Changes   []state.Change   `json:"changes" bson:"changes"`
 	Versions  map[string]int64 `json:"versions" bson:"versions"` // every record relied on
 	DiffSum   string           `json:"diff_sum" bson:"diff_sum"`
-	Votes     []approve.Vote   `json:"votes" bson:"votes"`
+	Votes     []approve.Vote   `json:"votes" bson:"-"` // read from the insert-only votes collection
 	Reason    string           `json:"reason,omitempty" bson:"reason,omitempty"`
 	Task      string           `json:"task,omitempty" bson:"task,omitempty"`
 	Context   []Doc            `json:"context,omitempty" bson:"context,omitempty"`
@@ -86,7 +86,7 @@ func Open(ctx context.Context, uri, db string, reg *registry.Registry, extra ...
 
 // Indexes is run by the owner account, not by services.
 func (s *Store) Indexes(ctx context.Context) error {
-	for _, c := range []string{"actions", "audit", "contracts", "revoked", "stops", "epochs", "evidence", "anchors", "passkeys", "records", "funds", "spend", "uses", "cooling", "intents", "documents", "served", "incidents", "deposits", "record_puts", "applied", "outbox", "enrolments"} {
+	for _, c := range []string{"actions", "audit", "contracts", "revoked", "stops", "epochs", "evidence", "anchors", "passkeys", "records", "funds", "spend", "uses", "cooling", "intents", "documents", "served", "incidents", "deposits", "record_puts", "applied", "outbox", "enrolments", "votes", "cancels"} {
 		if err := s.DB.CreateCollection(ctx, c); err != nil && !exists(err) {
 			return err
 		}
@@ -95,6 +95,8 @@ func (s *Store) Indexes(ctx context.Context) error {
 		return err
 	}
 	for c, ks := range map[string][]mongo.IndexModel{
+		"votes":   {{Keys: bson.D{{Key: "action", Value: 1}, {Key: "at", Value: 1}}}},
+		"cancels": {{Keys: bson.D{{Key: "at", Value: 1}}}},
 		"actions": {{Keys: bson.D{{Key: "phase", Value: 1}, {Key: "not_before", Value: 1}}}, {Keys: bson.D{{Key: "phase", Value: 1}, {Key: "checked", Value: 1}}},
 			{Keys: bson.D{{Key: "created_at", Value: -1}}}, {Keys: bson.D{{Key: "agent", Value: 1}, {Key: "phase", Value: 1}}}},
 		"audit":      {{Keys: bson.D{{Key: "action", Value: 1}, {Key: "n", Value: 1}}, Options: options.Index().SetUnique(true)}},
@@ -172,11 +174,22 @@ func many[T any](ctx context.Context, c *mongo.Collection, f any, o ...options.L
 }
 
 func (s *Store) Action(ctx context.Context, id string) (Action, error) {
-	return one[Action](ctx, s.c("actions"), id)
+	a, err := one[Action](ctx, s.c("actions"), id)
+	if err != nil {
+		return a, err
+	}
+	a.Votes, err = s.votes(ctx, id)
+	return a, err
 }
 
 func (s *Store) Actions(ctx context.Context, n int64) ([]Action, error) {
-	return many[Action](ctx, s.c("actions"), bson.M{}, options.Find().SetSort(bson.M{"created_at": -1}).SetLimit(n))
+	as, err := many[Action](ctx, s.c("actions"), bson.M{}, options.Find().SetSort(bson.M{"created_at": -1}).SetLimit(n))
+	for i := range as {
+		if err == nil {
+			as[i].Votes, err = s.votes(ctx, as[i].ID)
+		}
+	}
+	return as, err
 }
 
 func (s *Store) entries(ctx context.Context, id string) ([]audit.Entry, error) {

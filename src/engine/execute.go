@@ -7,6 +7,7 @@ import (
 	"foresight/src/metrics"
 	"foresight/src/telemetry"
 	"go.opentelemetry.io/otel/attribute"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -88,6 +89,9 @@ func (e *Executor) Dispatch(ctx context.Context, id string) error {
 	ctx, sp := telemetry.Start(ctx, "executor.dispatch", attribute.String("action", id))
 	defer sp.End()
 	a, err := e.Action(ctx, id)
+	if err == nil {
+		a, err = e.admit(ctx, a)
+	}
 	if err != nil {
 		return err
 	}
@@ -139,6 +143,9 @@ func (e *Executor) reserve(ctx context.Context, id string, r policy.Ruling) erro
 	}
 	if a.Phase != Ready {
 		return ErrConflict
+	}
+	if n, err := e.c("cancels").CountDocuments(ctx, bson.M{"_id": id}); err != nil || n > 0 {
+		return no("cancelled by a person")
 	}
 	if err := r.Check(e.Reg, id, a.Action.Digest()); err != nil {
 		if errors.Is(err, policy.ErrExpired) {
@@ -336,7 +343,7 @@ func (e *Executor) refresh(ctx context.Context, a Action) error {
 	if err != nil {
 		return err
 	}
-	set := bson.M{"phase": Held, "votes": []approve.Vote{}, "reason": "records changed; approve again", "changes": o.Changes, "versions": vs, "diff_sum": state.DiffDigest(o.Changes)}
+	set := bson.M{"phase": Held, "reason": "records changed; approve again", "changes": o.Changes, "versions": vs, "diff_sum": state.DiffDigest(o.Changes)}
 	if o.Error != "" {
 		set = bson.M{"phase": Aborted, "reason": "rehearsal failed: " + o.Error}
 	}
@@ -366,9 +373,11 @@ func (e *Executor) send(ctx context.Context, it Intent) error {
 			return e.release(ctx, it, Sending, "provider rejected it", "executor")
 		case eff.Idempotent && it.Attempts < maxAttempts:
 			metrics.Sends.WithLabelValues("retry").Inc()
+			slog.Warn("send will be retried", "action", it.ID, "attempt", it.Attempts, "err", err)
 			return nil // same key is retried by Sweep once the lease ends
 		default:
 			metrics.Sends.WithLabelValues("unclear").Inc()
+			slog.Warn("send outcome unclear; parked", "action", it.ID, "err", err)
 			return e.park(ctx, it.ID, "provider gave no clear answer")
 		}
 	}
@@ -380,7 +389,7 @@ func (e *Executor) park(ctx context.Context, id, why string) error {
 		if err := e.end(ctx, id, "open", "parked"); err != nil {
 			return err
 		}
-		return e.move(ctx, id, []Phase{Sending}, bson.M{"phase": Unknown, "reason": why, "votes": []approve.Vote{}}, "unknown", "executor", why)
+		return e.move(ctx, id, []Phase{Sending}, bson.M{"phase": Unknown, "reason": why}, "unknown", "executor", why)
 	})
 }
 
