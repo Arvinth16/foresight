@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"sort"
 	"strconv"
@@ -35,7 +36,7 @@ func Transform(in []byte) ([]byte, error) {
 	if err := value(d, &out); err != nil {
 		return nil, err
 	}
-	if _, err := d.Token(); err == nil {
+	if _, err := d.Token(); err != io.EOF { // anything after the value, even unreadable bytes
 		return nil, errors.New("canon: trailing data")
 	}
 	return out.Bytes(), nil
@@ -74,6 +75,11 @@ func value(d *json.Decoder, w *bytes.Buffer) error {
 			if n, err := strconv.ParseInt(string(x), 10, 64); err != nil || n > 1<<53 || n < -(1<<53) || float64(n) != f {
 				return fmt.Errorf("canon: integer %s cannot be represented exactly", x)
 			}
+		}
+		// Between 2^53 and 10^21, RFC 8785 writes plain digits that stand for several integers, so the
+		// output would itself be refused above. No amount comes near; refuse the range whatever the spelling.
+		if a := math.Abs(f); a > 1<<53 && a < 1e21 {
+			return fmt.Errorf("canon: number %s is too large to be exact", x)
 		}
 		s, err := Number(f)
 		if err != nil {

@@ -9,6 +9,7 @@ import (
 
 	"foresight/src/contract"
 	"foresight/src/engine"
+	"foresight/src/policy"
 	"foresight/src/registry"
 	"foresight/src/sandbox"
 	"foresight/src/sign"
@@ -280,4 +281,19 @@ func TestTrustedDomainNeedsNoSecondSource(t *testing.T) {
 	if r.Reg.Validate() == nil {
 		t.Fatal("a repeated trusted domain was accepted")
 	}
+}
+
+// Found by scripts/chaos.sh: a stop denied every proposal, each denial counted towards suspension, and
+// lifting the stop left the agent suspended for an hour for something it did not do.
+func TestDenialsWhileStoppedDoNotSuspend(t *testing.T) {
+	r := rig.New(t)
+	r.Reg.Suspend = registry.Suspend{Denials: 3, WindowSecs: 3600}
+	r.Ok(r.In.Stop(ctx, "all", "drill"))
+	for i := 0; i < 4; i++ {
+		r.Propose(r.Invoice(fmt.Sprintf("h%d", i)), engine.Denied)
+	}
+	sw := policy.Switch{Who: "all", At: time.Now().UnixMilli()}
+	sw.Sig = sign.Sign(r.Keys["admin"], "resume", sw.Body())
+	r.Ok(r.In.Resume(ctx, sw))
+	r.Propose(r.Invoice("after"), engine.Ready)
 }

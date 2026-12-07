@@ -18,6 +18,8 @@ spec:
           envFrom: [{secretRef: {name: gateway-env}}]
           env: [{name: GOMEMLIMIT, value: 300MiB}, {name: ADDR, value: ":8088"}, {name: REGISTRY, value: /s/registry.json}, {name: CA_FILE, value: /s/ca.crt}, {name: CLIENTS, value: /s/clients.json}, {name: REHEARSAL_IMAGE, value: "foresight:dev"}, {name: SANDBOX_NAMESPACE, value: foresight-sandbox}, {name: CONSOLE_DIR, value: /console}, {name: POLICY_URL, value: "https://policy.foresight-policy:8091"}]
           resources: {limits: {memory: 384Mi}, requests: {memory: 48Mi, cpu: 20m}}
+          readinessProbe: {httpGet: {path: "/readyz", port: 8088, scheme: HTTP}, periodSeconds: 5, failureThreshold: 3}
+          livenessProbe: {httpGet: {path: "/healthz", port: 8088, scheme: HTTP}, initialDelaySeconds: 10, periodSeconds: 10, failureThreshold: 6}
           securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
           volumeMounts: [{name: s, mountPath: /s, readOnly: true}]
       volumes: [{name: s, secret: {secretName: gateway-files, defaultMode: 0440}}]
@@ -47,6 +49,8 @@ spec:
           envFrom: [{secretRef: {name: policy-env}}]
           env: [{name: GOMEMLIMIT, value: 300MiB}, {name: ADDR, value: ":8091"}, {name: REGISTRY, value: /s/registry.json}, {name: CA_FILE, value: /s/ca.crt}, {name: TLS_CERT, value: /s/policy.crt}, {name: TLS_KEY, value: /s/policy.key}]
           resources: {limits: {memory: 384Mi}, requests: {memory: 48Mi, cpu: 20m}}
+          readinessProbe: {httpGet: {path: "/healthz", port: 8091, scheme: HTTPS}, periodSeconds: 5, failureThreshold: 3}
+          livenessProbe: {httpGet: {path: "/healthz", port: 8091, scheme: HTTPS}, initialDelaySeconds: 10, periodSeconds: 10, failureThreshold: 6}
           securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
           volumeMounts: [{name: s, mountPath: /s, readOnly: true}]
       volumes: [{name: s, secret: {secretName: policy-files, defaultMode: 0440}}]
@@ -76,6 +80,8 @@ spec:
           envFrom: [{secretRef: {name: executor-env}}]
           env: [{name: GOMEMLIMIT, value: 300MiB}, {name: ADDR, value: ":8092"}, {name: REGISTRY, value: /s/registry.json}, {name: CA_FILE, value: /s/ca.crt}, {name: POLICY_URL, value: "https://policy.foresight-policy:8091"}, {name: BANK_URL, value: "https://bank.foresight-bank:8089"}]
           resources: {limits: {memory: 384Mi}, requests: {memory: 48Mi, cpu: 20m}}
+          readinessProbe: {httpGet: {path: "/readyz", port: 8092, scheme: HTTP}, periodSeconds: 5, failureThreshold: 3}
+          livenessProbe: {httpGet: {path: "/", port: 8092, scheme: HTTP}, initialDelaySeconds: 10, periodSeconds: 10, failureThreshold: 6}
           securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
           volumeMounts: [{name: s, mountPath: /s, readOnly: true}]
       volumes: [{name: s, secret: {secretName: executor-files, defaultMode: 0440}}]
@@ -100,6 +106,8 @@ spec:
           envFrom: [{secretRef: {name: sealer-env}}]
           env: [{name: GOMEMLIMIT, value: 300MiB}, {name: ADDR, value: ":8093"}, {name: REGISTRY, value: /s/registry.json}, {name: CA_FILE, value: /s/ca.crt}]
           resources: {limits: {memory: 384Mi}, requests: {memory: 48Mi, cpu: 20m}}
+          readinessProbe: {httpGet: {path: "/readyz", port: 8093, scheme: HTTP}, periodSeconds: 5, failureThreshold: 3}
+          livenessProbe: {httpGet: {path: "/", port: 8093, scheme: HTTP}, initialDelaySeconds: 10, periodSeconds: 10, failureThreshold: 6}
           securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
           volumeMounts: [{name: s, mountPath: /s, readOnly: true}]
       volumes: [{name: s, secret: {secretName: sealer-files, defaultMode: 0440}}]
@@ -124,6 +132,8 @@ spec:
           envFrom: [{secretRef: {name: bank-env}}]
           env: [{name: GOMEMLIMIT, value: 300MiB}, {name: ADDR, value: ":8089"}, {name: REGISTRY, value: /s/registry.json}, {name: CA_FILE, value: /s/ca.crt}, {name: TLS_CERT, value: /s/bank.crt}, {name: TLS_KEY, value: /s/bank.key}]
           resources: {limits: {memory: 384Mi}, requests: {memory: 48Mi, cpu: 20m}}
+          readinessProbe: {httpGet: {path: "/healthz", port: 8089, scheme: HTTPS}, periodSeconds: 5, failureThreshold: 3}
+          livenessProbe: {httpGet: {path: "/healthz", port: 8089, scheme: HTTPS}, initialDelaySeconds: 10, periodSeconds: 10, failureThreshold: 6}
           securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
           volumeMounts: [{name: s, mountPath: /s, readOnly: true}]
       volumes: [{name: s, secret: {secretName: bank-files, defaultMode: 0440}}]
@@ -147,3 +157,19 @@ kind: RoleBinding
 metadata: {name: rehearse, namespace: foresight-sandbox}
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: rehearse}
 subjects: [{kind: ServiceAccount, name: gateway, namespace: foresight-gateway}]
+---
+# Voluntary disruptions (node drains, upgrades) may take at most one replica of each at a time.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: gateway, namespace: foresight-gateway}
+spec: {minAvailable: 1, selector: {matchLabels: {app: gateway}}}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: policy, namespace: foresight-policy}
+spec: {minAvailable: 1, selector: {matchLabels: {app: policy}}}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: executor, namespace: foresight-executor}
+spec: {minAvailable: 1, selector: {matchLabels: {app: executor}}}

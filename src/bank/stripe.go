@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,10 +26,6 @@ type Stripe struct {
 
 	pace sync.Mutex
 	next time.Time
-
-	look  sync.Mutex
-	taken time.Time     // when the listing in seen was started
-	seen  map[string]pi // recent PaymentIntents by Foresight action id
 }
 
 type pi struct {
@@ -133,78 +130,47 @@ func (s *Stripe) Send(ctx context.Context, provider, key string, p map[string]st
 		return err // ambiguous: it may have arrived
 	}
 	defer res.Body.Close()
-	var v struct {
-		Status string `json:"status"`
-	}
-	json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&v)
+	status := strictStatus(res.Body)
 	switch {
-	case res.StatusCode == 200 && (v.Status == "succeeded" || v.Status == "processing"):
+	case res.StatusCode == 200 && (status == "succeeded" || status == "processing"):
 		return nil
 	case res.StatusCode == 400 || res.StatusCode == 402:
 		return ErrRejected // invalid or declined: no money moved
 	}
-	return errors.New("stripe status " + strconv.Itoa(res.StatusCode) + " " + v.Status) // ambiguous
+	return errors.New("stripe status " + strconv.Itoa(res.StatusCode) + " " + status) // ambiguous
 }
 
-// Known looks for this action's PaymentIntent in a listing of the last 7 days. Listing is read-your-writes,
-// unlike Stripe's search, which can lag and would report a payment missing. Lookups share one listing:
-// a payment found in it is reused, but "not found" is only answered from a listing started after the
-// question was asked, so a payment made just before is never missed.
+// Known looks this action's PaymentIntents up by the action id in their metadata, one request however many
+// payments there are. Stripe's search can lag a newly made payment by up to a minute, so a "no" here is not
+// proof: the executor asks only about payments two minutes old and raises an incident only when one stays
+// missing for ten (engine.ProviderLag, engine.ProviderMissing). A "yes" is proof.
 func (s *Stripe) Known(ctx context.Context, key string) (bool, map[string]string, error) {
-	asked := time.Now()
-	s.look.Lock()
-	defer s.look.Unlock()
-	p, ok := s.seen[key]
-	if !ok && s.taken.Before(asked) {
-		seen, err := s.list(ctx)
-		if err != nil {
-			return false, nil, err
+	if !actionID.MatchString(key) {
+		return false, nil, errors.New("not an action id")
+	}
+	q := url.Values{"query": {"metadata['foresight_action']:'" + key + "'"}, "limit": {"10"}}
+	res, err := s.req(ctx, "GET", "/v1/payment_intents/search?"+q.Encode(), nil, "")
+	if err != nil {
+		return false, nil, err
+	}
+	b, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	res.Body.Close()
+	var v struct {
+		Data []pi `json:"data"`
+	}
+	if err != nil || res.StatusCode != 200 || json.Unmarshal(b, &v) != nil { // the whole body: trailing bytes are an error
+		return false, nil, errors.New("stripe lookup failed, status " + strconv.Itoa(res.StatusCode))
+	}
+	for _, p := range v.Data {
+		if p.Metadata["foresight_action"] == key && (p.Status == "succeeded" || p.Status == "processing") {
+			return true, map[string]string{"account": p.Metadata["account"], "amount": strconv.FormatInt(p.Amount, 10), "ref": p.Metadata["ref"]}, nil
 		}
-		s.seen, s.taken = seen, asked
-		p, ok = seen[key]
 	}
-	if !ok || (p.Status != "succeeded" && p.Status != "processing") { // missing, or declined or cancelled
-		return false, nil, nil
-	}
-	return true, map[string]string{"account": p.Metadata["account"], "amount": strconv.FormatInt(p.Amount, 10), "ref": p.Metadata["ref"]}, nil
+	return false, nil, nil // none, or only declined or cancelled ones
 }
 
-func (s *Stripe) list(ctx context.Context) (map[string]pi, error) {
-	seen := map[string]pi{}
-	after := ""
-	since := strconv.FormatInt(time.Now().Add(-7*24*time.Hour).Unix(), 10)
-	for page := 0; page < 50; page++ {
-		q := url.Values{"limit": {"100"}, "created[gte]": {since}}
-		if after != "" {
-			q.Set("starting_after", after)
-		}
-		res, err := s.req(ctx, "GET", "/v1/payment_intents?"+q.Encode(), nil, "")
-		if err != nil {
-			return nil, err
-		}
-		var v struct {
-			Data    []pi `json:"data"`
-			HasMore bool `json:"has_more"`
-		}
-		err = json.NewDecoder(io.LimitReader(res.Body, 8<<20)).Decode(&v)
-		res.Body.Close()
-		if err != nil || res.StatusCode != 200 {
-			return nil, errors.New("stripe lookup failed, status " + strconv.Itoa(res.StatusCode))
-		}
-		for _, p := range v.Data {
-			if a := p.Metadata["foresight_action"]; a != "" {
-				if _, dup := seen[a]; !dup || p.Status == "succeeded" { // newest first; keep any that paid
-					seen[a] = p
-				}
-			}
-		}
-		if !v.HasMore || len(v.Data) == 0 {
-			return seen, nil
-		}
-		after = v.Data[len(v.Data)-1].ID
-	}
-	return nil, errors.New("stripe lookup: too many payments to search")
-}
+// actionID keeps the search query to the ids Foresight makes, so nothing can be injected into it.
+var actionID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
 // Route sends payments to one provider and everything else (email) to another.
 type Route struct {
@@ -223,4 +189,19 @@ func (r Route) Send(ctx context.Context, provider, key string, p map[string]stri
 
 func (r Route) Known(ctx context.Context, key string) (bool, map[string]string, error) {
 	return r.Bank.Known(ctx, key)
+}
+
+// strictStatus reads a PaymentIntent's status only from a body that is one JSON object with a key spelled
+// exactly "status". Anything else reads as no status, which is never taken for a payment.
+func strictStatus(r io.Reader) string {
+	b, err := io.ReadAll(io.LimitReader(r, 1<<20))
+	if err != nil {
+		return ""
+	}
+	var m map[string]json.RawMessage
+	var st string
+	if json.Unmarshal(b, &m) != nil || json.Unmarshal(m["status"], &st) != nil {
+		return ""
+	}
+	return st
 }

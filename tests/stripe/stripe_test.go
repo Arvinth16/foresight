@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -33,7 +34,8 @@ type pi struct {
 	Metadata map[string]string `json:"metadata"`
 }
 
-// double answers like Stripe: a repeated Idempotency-Key returns the first result and creates nothing.
+// double answers like Stripe: a repeated Idempotency-Key returns the first result and creates nothing, and
+// search finds PaymentIntents by their metadata.
 func double(t *testing.T) (*bank.Stripe, func() int) {
 	var mu sync.Mutex
 	var all []pi
@@ -69,7 +71,20 @@ func double(t *testing.T) (*bank.Stripe, func() int) {
 			}
 			all, byKey[k] = append(all, p), p
 			json.NewEncoder(w).Encode(p)
-		case "GET": // newest first, two per page, to exercise paging
+		case "GET":
+			if strings.HasSuffix(r.URL.Path, "/search") { // metadata['foresight_action']:'<id>'
+				q := r.URL.Query().Get("query")
+				want := strings.TrimSuffix(strings.TrimPrefix(q, "metadata['foresight_action']:'"), "'")
+				out := []pi{}
+				for _, p := range all {
+					if p.Metadata["foresight_action"] == want {
+						out = append(out, p)
+					}
+				}
+				json.NewEncoder(w).Encode(map[string]any{"data": out, "has_more": false})
+				return
+			}
+			// newest first, two per page
 			after, out, i := r.URL.Query().Get("starting_after"), []pi{}, len(all)-1
 			for ; after != "" && i >= 0 && all[i].ID != after; i-- {
 			}
@@ -102,19 +117,22 @@ func TestRetryUnderTheSameKeyPaysOnce(t *testing.T) {
 	}
 }
 
-func TestKnownFindsItAcrossPages(t *testing.T) {
+func TestKnownFindsItBySearch(t *testing.T) {
 	s, _ := double(t)
 	for i := 1; i <= 5; i++ {
 		if err := s.Send(ctx, "bank", "act_"+strconv.Itoa(i), pay("inv-"+strconv.Itoa(i))); err != nil {
 			t.Fatal(err)
 		}
 	}
-	known, p, err := s.Known(ctx, "act_1") // the oldest: on the last page
+	known, p, err := s.Known(ctx, "act_1")
 	if err != nil || !known || p["account"] != "GB12ACME" || p["amount"] != "1000" || p["ref"] != "inv-1" {
 		t.Fatal(known, p, err)
 	}
 	if known, _, err := s.Known(ctx, "act_never"); err != nil || known {
 		t.Fatal("an unsent key is known", err)
+	}
+	if _, _, err := s.Known(ctx, "act_1' OR status:'succeeded"); err == nil {
+		t.Fatal("a key that could change the search query was used")
 	}
 }
 
@@ -151,11 +169,17 @@ func TestStripeTestMode(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	known, p, err := s.Known(ctx, key)
+	var known bool
+	var p map[string]string
+	t0 := time.Now()
+	for time.Since(t0) < 90*time.Second && !known && err == nil { // Stripe's search shows a payment within about a minute
+		time.Sleep(3 * time.Second)
+		known, p, err = s.Known(ctx, key)
+	}
 	if err != nil || !known || p["amount"] != "1000" || p["account"] != "GB12ACME" {
 		t.Fatal("Stripe does not hold the payment as sent:", known, p, err)
 	}
-	t.Logf("paid %s once in Stripe test mode", key)
+	t.Logf("paid %s once in Stripe test mode; search found it after %s", key, time.Since(t0).Round(time.Second))
 }
 
 // A 429 means Stripe did nothing; the client waits and sends the same request again, and it pays once.
@@ -176,9 +200,8 @@ func TestTooManyRequestsIsRetriedAndPaysOnce(t *testing.T) {
 	}
 }
 
-// Lookups share one listing, but "not found" never comes from a listing older than the question:
-// a payment made right after a miss is found by the next lookup.
-func TestNotFoundIsNeverStale(t *testing.T) {
+// A payment is found by the very next lookup after it was made, with many made at once.
+func TestFoundRightAfterPaying(t *testing.T) {
 	s, _ := double(t)
 	if ok, _, err := s.Known(ctx, "act_late"); err != nil || ok {
 		t.Fatalf("before paying: %v %v", ok, err)

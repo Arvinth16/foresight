@@ -2,6 +2,15 @@
 import pathlib, shutil, subprocess, sys, tempfile
 root = pathlib.Path(__file__).resolve().parent.parent
 M = [
+ ("src/engine/propose.go", 'bson.M{"field": field, "key": bson.M{"$in": keys}}, options.Find().SetSort(bson.M{"seq": -1}).SetLimit(100))', 'bson.M{"field": field}, options.Find().SetSort(bson.M{"seq": -1}).SetLimit(5000)); _ = keys', "anchor for the named payee"),
+ ("src/engine/watch.go", 'case it.State == "settled" && !known && time.Since(it.At) < ProviderMissing:', "case false:", "missing only after a while"),
+ ("src/engine/propose.go", "if wait > 2*time.Second || ctx.Err() != nil {", "if true {", "policy outage retried"),
+ ("src/engine/watch.go", '		if sl.Sig == "" {', '		if false {', "no unsigned seal"),
+ ("src/policy/policy.go", 'r.Sig == "" {', 'r.Sig == "" && false {', "no unsigned ruling"),
+ ("src/engine/propose.go", "bson.A{policy.Suspended, policy.Halted}", "bson.A{policy.Suspended}", "stop denials do not suspend"),
+ ("src/engine/watch.go", "if time.Since(it.At) < ProviderLag {", "if false {", "provider lag grace"),
+ ("src/canon/canon.go", "err != io.EOF {", "err != io.EOF && false {", "canon trailing data"),
+ ("src/canon/canon.go", "a > 1<<53 && a < 1e21 {", "a > 1<<53 && a < 1e21 && false {", "canon ambiguous numbers"),
  ("src/engine/execute.go", "	if len(people) < need {", "	if false {", "approval count"),
  ("src/engine/execute.go", "approve.Verify(e.Reg, v, p) == nil {\n			people[v.By] = true\n		}\n	}\n	if len(people) < need", "(approve.Verify(e.Reg, v, p) == nil || p.ID != \"-\") {\n			people[v.By] = true\n		}\n	}\n	if len(people) < need", "executor passkey check"),
  ("src/engine/execute.go", "		if got != want {", "		if got != want && false {", "epoch check"),
@@ -77,7 +86,7 @@ for f, a, b, name in M:
     if s.count(a) < 1: print("NOT FOUND", name); alive.append(name); continue
     p.write_text(s.replace(a, b, 1))
     if f == "src/engine/execute.go": subprocess.run(["sh", "-c", "command -v goimports >/dev/null && goimports -w " + str(p)])
-    r = subprocess.run(["go", "test", "-vet=off", "-failfast", "./tests/engine/", "./tests/gateway/", "./tests/evidence/", "./tests/registry/", "-run", "^Test[^CH]|TestContract|TestCompromised|TestChanges|TestHigh|TestCooling|TestRace|TestCancel"], cwd=d, capture_output=True, text=True)
+    r = subprocess.run(["go", "test", "-vet=off", "-failfast", "./tests/engine/", "./tests/gateway/", "./tests/evidence/", "./tests/registry/", "./tests/canon/", "./tests/fuzz/", "-run", "^Test[^CH]|^Fuzz|TestContract|TestCompromised|TestChanges|TestHigh|TestCooling|TestRace|TestCancel"], cwd=d, capture_output=True, text=True)
     out = r.stdout + r.stderr
     state = "SURVIVED" if r.returncode == 0 else ("does not compile" if "build failed" in out else "caught")
     if state != "caught": alive.append(name)

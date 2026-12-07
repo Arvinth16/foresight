@@ -18,13 +18,59 @@ kind: ConfigMap
 metadata: {name: prometheus, namespace: foresight-watch}
 data:
   prometheus.yml: |
-    global: {scrape_interval: 5s}
+    global: {scrape_interval: 5s, evaluation_interval: 15s}
+    rule_files: [/c/alerts.yml]
     scrape_configs:
       - {job_name: gateway, dns_sd_configs: [{names: [gateway-pods.foresight-gateway.svc.cluster.local], type: A, port: 8088, refresh_interval: 5s}]}
       - {job_name: policy, scheme: https, tls_config: {ca_file: /ca/ca.crt, server_name: policy.foresight-policy}, dns_sd_configs: [{names: [policy-pods.foresight-policy.svc.cluster.local], type: A, port: 8091, refresh_interval: 5s}]}
       - {job_name: executor, dns_sd_configs: [{names: [executor-pods.foresight-executor.svc.cluster.local], type: A, port: 8092, refresh_interval: 5s}]}
       - {job_name: relay, dns_sd_configs: [{names: [relay-pods.foresight-ledger.svc.cluster.local], type: A, port: 8094, refresh_interval: 5s}]}
       - {job_name: ledger, dns_sd_configs: [{names: [ledger-pods.foresight-ledger.svc.cluster.local], type: A, port: 8094, refresh_interval: 5s}]}
+  # Each alert names its section in docs/runbook.md. No Alertmanager receiver is configured here: alerts
+  # show on Prometheus's Alerts page until one (email, Slack, a pager) is added.
+  alerts.yml: |
+    groups:
+      - name: foresight
+        rules:
+          - alert: PaymentStuckInFlight
+            expr: max(foresight_oldest_open_intent_seconds) > 300
+            for: 1m
+            labels: {severity: page}
+            annotations: {summary: "A payment has been in flight for over 5 minutes; it will not be sent twice, but it is not paid", runbook: "docs/runbook.md#payment-stuck-in-flight"}
+          - alert: PaymentOutcomeUnknown
+            expr: max(foresight_intents{state="parked"}) > 0
+            for: 1m
+            labels: {severity: page}
+            annotations: {summary: "{{ $value }} payment(s) parked: the provider gave no clear answer and a person must check", runbook: "docs/runbook.md#payment-outcome-unknown"}
+          - alert: ProviderErrors
+            expr: sum(rate(foresight_bank_sends_total{outcome=~"retry|unclear"}[5m])) / clamp_min(sum(rate(foresight_bank_sends_total[5m])), 1e-9) > 0.2
+            for: 5m
+            labels: {severity: page}
+            annotations: {summary: "Over 20% of provider calls failed in the last 5 minutes", runbook: "docs/runbook.md#provider-errors"}
+          - alert: IncidentRecorded
+            expr: sum(increase(foresight_incidents_total[10m])) > 0
+            labels: {severity: page}
+            annotations: {summary: "An incident was recorded (forged change, reconciliation mismatch or similar)", runbook: "docs/runbook.md#incident-recorded"}
+          - alert: LedgerMismatch
+            expr: max(foresight_ledger_mismatch) == 1
+            for: 2m
+            labels: {severity: page}
+            annotations: {summary: "The PostgreSQL ledger and the executor disagree on a balance", runbook: "docs/runbook.md#ledger-mismatch"}
+          - alert: LedgerBehind
+            expr: max(foresight_ledger_lag) > 100
+            for: 10m
+            labels: {severity: ticket}
+            annotations: {summary: "{{ $value }} money events not yet in the ledger", runbook: "docs/runbook.md#ledger-behind"}
+          - alert: ServiceDown
+            expr: up == 0
+            for: 2m
+            labels: {severity: page}
+            annotations: {summary: "{{ $labels.job }} at {{ $labels.instance }} is not answering", runbook: "docs/runbook.md#service-down"}
+          - alert: ApprovalsWaiting
+            expr: max(foresight_held_actions) > 0
+            for: 1h
+            labels: {severity: ticket}
+            annotations: {summary: "{{ $value }} action(s) have waited over an hour for a person", runbook: "docs/runbook.md#approvals-waiting"}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -36,7 +82,7 @@ spec:
     spec:
       automountServiceAccountToken: false
       securityContext: {runAsNonRoot: true, runAsUser: 65534, seccompProfile: {type: RuntimeDefault}}
-      containers: [{name: p, image: "prom/prometheus:latest", imagePullPolicy: Never, args: ["--config.file=/c/prometheus.yml", "--storage.tsdb.path=/d"], securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}, volumeMounts: [{name: c, mountPath: /c}, {name: d, mountPath: /d}, {name: ca, mountPath: /ca}]}]
+      containers: [{name: p, image: "prom/prometheus:latest", imagePullPolicy: Never, args: ["--config.file=/c/prometheus.yml", "--storage.tsdb.path=/d"], securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}, resources: {requests: {memory: 128Mi, cpu: 50m}, limits: {memory: 512Mi, cpu: 500m}}, volumeMounts: [{name: c, mountPath: /c}, {name: d, mountPath: /d}, {name: ca, mountPath: /ca}]}]
       volumes: [{name: c, configMap: {name: prometheus}}, {name: d, emptyDir: {}}, {name: ca, configMap: {name: ca}}]
 ---
 apiVersion: v1
@@ -71,7 +117,7 @@ spec:
           image: "grafana/grafana:latest"
           imagePullPolicy: Never
           env: [{name: GF_AUTH_ANONYMOUS_ENABLED, value: "true"}, {name: GF_AUTH_ANONYMOUS_ORG_ROLE, value: Viewer}, {name: GF_AUTH_DISABLE_LOGIN_FORM, value: "true"}, {name: GF_USERS_ALLOW_SIGN_UP, value: "false"}, {name: GF_ANALYTICS_REPORTING_ENABLED, value: "false"}, {name: GF_ANALYTICS_CHECK_FOR_UPDATES, value: "false"}, {name: GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH, value: /dashboards/foresight.json}, {name: GF_PATHS_PROVISIONING, value: /etc/grafana/provisioning}]
-          resources: {limits: {memory: 400Mi}}
+          resources: {requests: {memory: 128Mi, cpu: 50m}, limits: {memory: 400Mi, cpu: 250m}}  # monitoring must never starve the payment path
           securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
           volumeMounts:
             - {name: p, mountPath: /etc/grafana/provisioning/datasources/datasource.yaml, subPath: datasource.yaml}

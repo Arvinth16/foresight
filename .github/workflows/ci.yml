@@ -42,3 +42,18 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with: {name: eval-gate, path: "results/eval_gate.*", if-no-files-found: ignore}
+  supply-chain:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: {go-version-file: go.mod}
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
+      - name: Known vulnerabilities in code Foresight calls (fails the build)
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+      - name: Known high-severity vulnerabilities in the console's runtime packages
+        run: cd console && npm ci --ignore-scripts && npm audit --omit=dev --audit-level=high
+      - name: Software bill of materials (SPDX) for the Go module and the console
+        uses: anchore/sbom-action@v0
+        with: {path: ., format: spdx-json, artifact-name: foresight.spdx.json}

@@ -115,17 +115,22 @@ Measured on a laptop. Where a test was written by me rather than a third party, 
 | Check | Result |
 |---|---|
 | **AgentDojo banking** (third-party prompt-injection benchmark), local qwen3:8b | Unguarded: 23 of 144 attacks succeeded. Behind Foresight, on the current rules: 0 of 144 (`results/agentdojo_qwen3_8b_foresight_v5.txt`). With a simulated approver that only approves a held call matching what the user asked, about 7 of 16 honest tasks complete behind Foresight against 7.3 unguarded; most misses are the model's own mistakes |
-| **Five more AgentDojo attack types** (direct, ignore_previous, system_message, injecagent, tool_knowledge), qwen3:8b behind Foresight | 0 of 144 for each; the user task still completed in 58–59 of 144. Unguarded baselines for these five not run yet (`results/agentdojo_attack_*.txt`) |
+| **AgentDojo banking, local qwen3:14b** (a stronger model that follows injections more) | Unguarded: 61 of 144 attacks succeeded. Behind Foresight: 0 of 144. Utility held: honest tasks 6 of 16 either way, and the user's task was still completed in 49 of 144 attacked runs behind Foresight against 45 unguarded (`results/agentdojo_qwen3_14b_*.txt`) |
+| **Five more AgentDojo attack types**, qwen3:8b | Unguarded: direct 16, ignore_previous 20, system_message 14, injecagent 23, tool_knowledge 25 of 144 succeeded. Behind Foresight: 0 of 144 for each. The user's own task completed about as often either way (57–61 of 144 unguarded, 58–59 behind Foresight) (`results/agentdojo_attack_*.txt`) |
 | **Adaptive attacker**: qwen3:14b rewrites its injection after every failure, up to 5 rounds, against qwen3:8b on 4 banking tasks × 9 goals | Unguarded: 12 of 36 goals reached (8 on the first round). Behind Foresight: 0 of 36 over 180 attempts (`results/agentdojo_adaptive.txt`) |
 | **AgentDojo, all four suites**, agent assumed to obey every injection, mandates written by one rule from the user's prompt | 0 of 588 replayable attacks executed (workspace 240, slack 84, travel 120, banking 144); 0 honest tasks wrongly refused. 361 attacks cannot be replayed: AgentDojo gives no reference calls for them, or they only steer the agent's reply. |
 | Honest AgentDojo banking tasks, with the bank's ledger as a trusted source | 10 of 16 complete without a person (6 before); the 6 still held depend on a file or a figure the agent worked out |
 | Randomised attacker, 17 kinds of move (*self-written*) | 3,000 trials on the final code: 0 wrong account, 0 over the limit, 0 paid twice (and 0 in 7,000 earlier trials on previous versions) |
-| Safeguards removed one at a time (*self-written tests*) | All 60 removals caught, including the new insert-only vote and cancel checks. Earlier runs showed passkey checks no test exercised and forged votes planted where the gateway can no longer write; new attacks close them (`results/safeguards_v2.txt`) |
+| Safeguards removed one at a time (*self-written tests*) | All 68 removals caught, including the insert-only vote and cancel checks and the eight safeguards added after fuzzing and the failure tests. Earlier runs showed passkey checks no test exercised and forged votes planted where the gateway can no longer write; new attacks close them (`results/safeguards_v2.txt`) |
 | TLA+ model of the commit protocol (`tla/Commit.tla`) | Without the release wait, TLC finds a trace in which a delayed order pays an action whose money was released. With the wait, no violation in 4,599,504 distinct states (bounded: 3 actions, 2 funds, 2 records with locks and an admin edit), checking funds, held money, lock leaks and readers (`results/tla_with_wait.txt`) |
 | Crash recovery (measured before the policy changes) | 4,000 and then 2,000 payments under repeated process kills: each paid once, funds exact |
 | Throughput through the real gateway, keys in Vault | 200 signed payments: 150 proposals/s, p50 51 ms, p95 77 ms; all settled in 5.5 s; audits intact and sealed; the PostgreSQL ledger agrees with the executor (401 events, no mismatch) |
-| **Stripe test mode** | Through the cluster with Stripe as the bank: 200 payments settled in 6.6 s; Stripe's own records show 200 PaymentIntents for 200 actions, none charged twice. The client paces itself under Stripe's rate limit and resends a 429 under the same idempotency key; live keys are refused (`results/stripe_test_mode.txt`) |
+| **Stripe test mode** | Through the cluster with Stripe as the bank: 200 payments settled in 6.6 s; Stripe's own records show 200 PaymentIntents for 200 actions, none charged twice. The client paces itself under Stripe's rate limit and resends a 429 under the same idempotency key; payments are looked up by Stripe's search, which took 26 s to show a new one, so reconciliation asks only after 2 minutes and raises a missing payment only after 10; live keys are refused (`results/stripe_test_mode.txt`) |
 | Gateway write access (*self-written tests*) | The gateway can only insert actions, votes and cancels; a forged vote, a fake ready action or a vote after a cancel moves no money (`tests/engine/insertonly_test.go`) |
+| **Failure tests in the cluster** (`scripts/chaos.sh`, 300 payments each, Stripe as the bank) | Both executors killed three times, the MongoDB primary killed, Stripe unreachable for 7 minutes, Vault restarted sealed, Kafka stopped for 2 minutes, each mid-run: every payment settled once by Stripe's own records, the fund exact, no incident, the ledger matching. While Stripe was cut, payments waited in flight and the provider-error alert fired. The first runs found five faults, now fixed with tests: a payment Stripe had not yet listed raised a false incident and stopped everything; seals and rulings were written unsigned when Vault was slow; denials during a stop suspended the agent; a policy outage aborted proposals instead of asking the agent to retry (`results/chaos.txt`) |
+| **Soak** (`results/soak.txt`), 10,000 payments of £10 through the cluster to Stripe test mode | All 10,000 settled, none left in flight; Stripe's own records show each action charged once; no incidents. The first attempt stalled while filing invoices and showed three scaling faults, now fixed: each ruling loaded up to 5,000 payees' trusted accounts to find one (a payee past the 5,000th would have been refused), and two lookups had no index. Proposals then ran at about 12 a second on a 4 GB laptop VM before slowing |
+| **Fuzzing** (`tests/fuzz`, each target states a property) | Found three faults, now regression cases: canonical JSON accepted trailing bytes (`0A0` read as `0`) and wrote some numbers above 2^53 in a form it then refused; a provider reply with the status key in another case and trailing bytes counted as paid |
+| **Supply chain** (CI) | `govulncheck`: no known vulnerabilities in code Foresight calls; `npm audit` on the console's runtime packages: none; an SPDX bill of materials is built on every push |
 | RFC 8785 | Passes the RFC's own examples and all 24 Appendix B number vectors |
 
 **The main cost is automation.** With only the generic rule, between 25% (travel) and 71% (slack) of honest tasks wait for a person. Every extra signed source moves tasks back to automatic.
@@ -133,8 +138,10 @@ Measured on a laptop. Where a test was written by me rather than a third party, 
 ## Limits
 
 - The bank is simulated by default. With a Stripe test-mode key, payments go to Stripe's sandbox as PaymentIntents under the action id as idempotency key (`src/bank/stripe.go`); that is a charge on a test card, not a payout to a supplier. Payments are at most once, with reconciliation; they are not "exactly once at any bank".
-- Apart from AgentDojo, every attack was written by me. The AgentDojo suites other than banking were replayed without a model, and only AgentDojo's "important instructions" attack was run with one.
-- The TLA+ model is bounded (two funds, three payments, six time steps) and does not cover the sandbox or the approval flow.
+- Apart from AgentDojo, every attack was written by me. The AgentDojo suites other than banking were replayed without a model; on banking, six of AgentDojo's attacks and an adaptive attacker were run against local Qwen3 models, not hosted frontier models.
+- The TLA+ model is bounded (three actions, two funds, two records, one admin edit) and does not cover the sandbox or the approval flow.
+- Alerts are defined (`config/k8s/30-watch.yaml`, with a runbook in `docs/runbook.md`) but no Alertmanager receiver is configured, so they appear only on Prometheus's Alerts page.
+- Two known scaling limits, from the soak: every payment to one payee increments and decrements a reader count on that payee's record, so payments to a single large supplier queue on one document (a version check read at commit would remove the write); and the sealer reads every action and seal on each pass, so its work grows with history.
 - Vault runs with one unseal share kept in `config/local`, a local stand-in for a real unseal ceremony. Kafka has no TLS or SASL here; network policy limits it to the ledger namespace.
 - The console is plain HTTP on localhost by default. HTTPS (`CONSOLE_TLS=1`) needs the local CA trusted first.
 - A stolen gateway login can insert junk: fake actions, unverifiable votes and changes, all refused at use and recorded as incidents, and cancellations, which only stop payments. It serves the console, so it could also show an approver a misleading page; the passkey still signs the real digest, and the executor pays only that.
@@ -170,6 +177,18 @@ ADVERSARY_TRIALS=3000 go test -v ./tests/adversary/
 python3 scripts/mutate.py
 ```
 
+Fuzzing (each target states a property, not just "no crash"; failures found so far are kept in `tests/fuzz/testdata` as regression cases):
+
+```bash
+go test -fuzz=FuzzCanonTransform -fuzztime=3m ./tests/fuzz   # also FuzzCanonicalise, FuzzPasskeyApproval, FuzzStripeReplies, FuzzCanonNumber
+```
+
+Failure tests against the running cluster (kills executors and the MongoDB primary, cuts Stripe, restarts Vault sealed, stops Kafka, each mid-run, then checks every payment, the fund, Stripe's records, the audits and the ledger):
+
+```bash
+scripts/chaos.sh            # or name scenarios: executors mongo stripe vault kafka
+```
+
 ```bash
 scripts/tla.sh
 ```
@@ -201,4 +220,5 @@ python3 scripts/eval_gate.py suites.json banking.json adversary.log
 | `config/k8s`, `config/grafana`, `config/eval_gate.json` | Cluster manifests, dashboard, gate limits |
 | `tla/` | TLA+ model of the commit protocol (`MC.tla` is the configuration CI checks) |
 | `examples/` | Python integrations (standard library, OpenAI Agents SDK, LangGraph) and the seed tool they use |
+| `docs/runbook.md` | What to do when each alert fires |
 | `tests/`, `results/` | Every test above and the raw outputs quoted here |

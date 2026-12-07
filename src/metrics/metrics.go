@@ -25,10 +25,13 @@ var (
 	Relayed     = prometheus.NewCounter(prometheus.CounterOpts{Name: "foresight_outbox_relayed_total", Help: "Money events published from the outbox."})
 	LedgerLag   = prometheus.NewGauge(prometheus.GaugeOpts{Name: "foresight_ledger_lag", Help: "Events in the outbox not yet in the ledger."})
 	LedgerWrong = prometheus.NewGauge(prometheus.GaugeOpts{Name: "foresight_ledger_mismatch", Help: "1 while the ledger and the executor disagree on a balance."})
+	Intents     = prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "foresight_intents", Help: "Payments by state: open is in flight, parked means the outcome is unknown."}, []string{"state"})
+	OldestOpen  = prometheus.NewGauge(prometheus.GaugeOpts{Name: "foresight_oldest_open_intent_seconds", Help: "Age of the oldest payment still in flight; 0 when none."})
+	Held        = prometheus.NewGauge(prometheus.GaugeOpts{Name: "foresight_held_actions", Help: "Actions waiting for a person's approval."})
 )
 
 func init() {
-	Reg.MustRegister(Rulings, RuleSeconds, Sends, SendSeconds, Settled, Released, Incidents, Admin, Relayed, LedgerLag, LedgerWrong)
+	Reg.MustRegister(Rulings, RuleSeconds, Sends, SendSeconds, Settled, Released, Incidents, Admin, Relayed, LedgerLag, LedgerWrong, Intents, OldestOpen, Held)
 }
 
 // Handler serves every counter above in the Prometheus text format.

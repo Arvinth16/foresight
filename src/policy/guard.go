@@ -22,6 +22,10 @@ type Recent struct {
 // Suspended is the field name on a suspension denial, so suspensions do not count towards themselves.
 const Suspended = "suspended"
 
+// Halted is the field name on a denial made while payments are stopped. The agent did nothing wrong, so
+// these do not count towards its suspension either; otherwise lifting a stop would leave it suspended.
+const Halted = "stopped"
+
 // mandate checks the signature chain and returns the root mandate's id. A delegated mandate is signed
 // by its parent's agent and must narrow the parent; the root is signed by a principal.
 func mandate(reg *registry.Registry, c contract.Contract, chain []contract.Contract) (string, error) {

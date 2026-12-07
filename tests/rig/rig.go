@@ -56,6 +56,7 @@ type Passkey struct {
 
 func New(t testing.TB) *Rig {
 	r := &Rig{T: t, Keys: map[string]ed25519.PrivateKey{}, Pass: map[string]*Passkey{}}
+	engine.ProviderLag, engine.ProviderMissing = 0, 0 // the simulated bank shows a payment at once; tests that need a lag set them
 	pub := func(n string) sign.Key {
 		_, k, _ := ed25519.GenerateKey(nil)
 		r.Keys[n] = k

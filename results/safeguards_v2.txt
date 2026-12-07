@@ -66,3 +66,15 @@ caught           passkey enrolment
 caught           vote only while it is open
 caught           cancel applied
 not caught: none (60 of 60)
+
+# 2026-12-07: eight safeguards added after fuzzing and scripts/chaos.sh, each removed one at a time
+caught           missing only after a while
+caught           policy outage retried
+caught           no unsigned seal
+caught           no unsigned ruling
+caught           stop denials do not suspend
+caught           provider lag grace
+caught           canon trailing data
+caught           canon ambiguous numbers
+(the two canon mutations first failed to compile as written; rewritten as '&& false' and rerun)
+not caught: none (68 of 68)

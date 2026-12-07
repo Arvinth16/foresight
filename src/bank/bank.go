@@ -126,6 +126,8 @@ type Client struct {
 	Key  crypto.Signer
 }
 
+var errNotSigned = errors.New("could not sign the order")
+
 func (c Client) do(ctx context.Context, path string, o order) (*http.Response, error) {
 	o.At = time.Now().Unix()
 	b, _ := json.Marshal(o)
@@ -133,7 +135,11 @@ func (c Client) do(ctx context.Context, path string, o order) (*http.Response, e
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("X-Signature", sign.Sign(c.Key, "order", o))
+	sig := sign.Sign(c.Key, "order", o)
+	if sig == "" {
+		return nil, errNotSigned // nothing was sent, so the same key is safely retried
+	}
+	req.Header.Set("X-Signature", sig)
 	req.Header.Set("Idempotency-Key", o.Key)
 	req.GetBody = nil // net/http must never replay this by itself
 	telemetry.Inject(ctx, req.Header)

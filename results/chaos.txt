@@ -1,0 +1,171 @@
+# scripts/chaos.sh results.
+#
+# First run (11:53-12:13 UTC), earlier version of the script: it broke things before payments started and
+# misread the fund during failover, so its money checks are not usable. What it did show:
+#  - after the MongoDB primary was killed, the reconciler reported "we recorded a payment the bank does
+#    not have" for act_eb8542f8..., which Stripe showed paid 13 s earlier; the stop that followed denied
+#    everything after. Fixed: the provider is asked only about outcomes at least 2 minutes old.
+#  - "audit seal is forged" on 11 actions: the sealer wrote seals whose Vault signature had failed (empty).
+#    Fixed: an unsigned seal, ruling or bank order is never written or sent.
+#  - the denials made while payments were stopped counted towards the agent's suspension. Fixed.
+#  - kube-scheduler and controller-manager lost leader election under machine load (load average ~20,
+#    with local models running); the run was stopped and the node restarted.
+
+== executors killed three times mid-run (2026-12-07T11:53:59Z, 300 payments, 8 at a time)
+  killed both executors (1)
+  killed both executors (2)
+  killed both executors (3)
+error: record ae536c3b-r64 was never applied
+fund: available moved 1706000 (want 301000), held  -> 0
+stripe: 0 PaymentIntents for 0 actions, charged twice: none
+ledger lag , mismatch ; alerts now: 
+
+== MongoDB primary killed mid-run (2026-12-07T11:56:59Z, 300 payments, 8 at a time)
+  killed MongoDB primary mongo-0
+  new primary 
+audit intact 283/300, fully sealed 283, incidents 12
+final map[aborted:171 denied:90 settled:39] map[contradicts the mandate or evidence:90 policy now refuses it:39 policy service unavailable:131 ruling signature is invalid:1] after 121.0s
+proposed 300 in 120.7s = 2/s  p50 3.296s  p95 6.379s  max 8.799s  client retries 0
+fund: available moved -1706000 (want 262000), held 0 -> 
+stripe: 39 PaymentIntents for 39 actions, charged twice: none
+ledger lag , mismatch ; alerts now: 
+
+== Stripe unreachable for 7 minutes (2026-12-07T12:00:41Z, 300 payments, 8 at a time)
+  cut the executor's route to Stripe for 7 minutes
+  alerts while cut: ; oldest in flight s
+  restored the route
+audit intact 300/300, fully sealed 300, incidents 12
+final map[denied:300] map[contradicts the mandate or evidence:300] after 4.6s
+proposed 300 in 4.1s = 74/s  p50 94ms  p95 203ms  max 308ms  client retries 0
+fund: available moved 0 (want 301000), held  -> 
+stripe: 1 PaymentIntents for 1 actions, charged twice: none
+ledger lag , mismatch ; alerts now: 
+
+== Vault restarted and sealed mid-run (2026-12-07T12:13:01Z, 300 payments, 8 at a time)
+  restarted Vault: it comes back sealed and no key can sign
+
+# Second run, after the fixes above and with the script injecting only once payments are proposed:
+
+== executors killed three times mid-run (2026-12-07T13:18:25Z, 300 payments, 8 at a time)
+  killed both executors (1)
+  killed both executors (2)
+  killed both executors (3)
+audit intact 300/300, fully sealed 300, incidents 12
+final map[settled:300] map[] after 79.6s
+proposed 300 in 2.7s = 112/s  p50 63ms  p95 128ms  max 176ms  client retries 0
+fund: available moved 1000 (want 1000), held 0 -> 0; new incidents 0
+stripe: 300 PaymentIntents for 300 actions, charged twice: none
+ledger lag 0.0, mismatch 0.0; alerts now: ApprovalsWaiting:pending
+
+== MongoDB primary killed mid-run (2026-12-07T13:20:31Z, 300 payments, 8 at a time)
+  killed MongoDB primary mongo-1
+  new primary mongo-0
+audit intact 287/300, fully sealed 1, incidents 12
+final map[aborted:257 settled:30] map[policy service unavailable:257] after 660.6s
+  13 proposal error: foresight 500: internal error
+proposed 300 in 363.4s = 1/s  p50 6.213s  p95 26.621s  max 33.133s  client retries 16
+fund: available moved 271000 (want 271000), held 0 -> 0; new incidents 0
+stripe: 30 PaymentIntents for 30 actions, charged twice: none
+ledger lag 0.0, mismatch 0.0; alerts now: ApprovalsWaiting:pending
+
+== Stripe unreachable for 7 minutes (2026-12-07T13:34:23Z, 300 payments, 8 at a time)
+  cut the executor's route to Stripe for 7 minutes
+  alerts while cut: ApprovalsWaiting:pending ServiceDown:pending; oldest in flight 0.0s
+  restored the route
+audit intact 300/300, fully sealed 300, incidents 12
+final map[settled:300] map[] after 11.3s
+proposed 300 in 2.7s = 112/s  p50 61ms  p95 124ms  max 229ms  client retries 0
+fund: available moved 1000 (want 1000), held 0 -> 0; new incidents 0
+stripe: 300 PaymentIntents for 300 actions, charged twice: none
+ledger lag 0.0, mismatch 0.0; alerts now: ApprovalsWaiting:pending
+
+== Vault restarted and sealed mid-run (2026-12-07T13:41:39Z, 300 payments, 8 at a time)
+  restarted Vault: it comes back sealed and no key can sign
+  alerts while sealed: ApprovalsWaiting:pending
+  unsealed
+audit intact 300/300, fully sealed 0, incidents 12
+final map[aborted:241 settled:59] map[policy service unavailable:241] after 126.5s
+proposed 300 in 47.4s = 6/s  p50 221ms  p95 5.026s  max 5.042s  client retries 0
+fund: available moved 242000 (want 242000), held 0 -> 0; new incidents 0
+stripe: 59 PaymentIntents for 59 actions, charged twice: none
+ledger lag 0.0, mismatch 0.0; alerts now: ApprovalsWaiting:pending
+
+== Kafka stopped mid-run (2026-12-07T13:58:08Z, 300 payments, 8 at a time)
+  stopped Kafka for 2 minutes
+  ledger lag while stopped: 0.0
+  Kafka back
+audit intact 300/300, fully sealed 13, incidents 12
+final map[aborted:144 settled:156] map[policy service unavailable:144] after 925.7s
+proposed 300 in 120.8s = 2/s  p50 4.655s  p95 5.256s  max 5.464s  client retries 0
+fund: available moved 145000 (want 145000), held 0 -> 0; new incidents 0
+stripe: 156 PaymentIntents for 156 actions, charged twice: none
+ledger lag 0.0, mismatch 0.0; alerts now: ApprovalsWaiting:pending
+
+# Third run (after the retry fix, monitoring CPU caps, test containers stopped and Grafana scaled to 0 for room):
+
+== MongoDB primary killed mid-run (2026-12-07T14:43:39Z, 300 payments, 8 at a time)
+  killed MongoDB primary mongo-0
+  new primary mongo-0
+audit intact 300/300, fully sealed 300, incidents 12
+final map[settled:300] map[] after 13.4s
+proposed 300 in 2.7s = 112/s  p50 64ms  p95 124ms  max 174ms  client retries 0
+fund: available moved 1000 (want 1000), held 0 -> 0; new incidents 0
+stripe: 300 PaymentIntents for 300 actions, charged twice: none
+ledger lag 0.0, mismatch 0.0; alerts now: ApprovalsWaiting:pending
+
+== Stripe unreachable for 7 minutes (2026-12-07T14:44:44Z, 300 payments, 8 at a time)
+  cut the executor's route to Stripe for 7 minutes
+  alerts while cut: ApprovalsWaiting:pending; oldest in flight 0.0s
+  restored the route
+audit intact 300/300, fully sealed 300, incidents 12
+final map[settled:300] map[] after 10.8s
+proposed 300 in 2.3s = 128/s  p50 50ms  p95 143ms  max 307ms  client retries 0
+fund: available moved 1000 (want 1000), held 0 -> 0; new incidents 0
+stripe: 300 PaymentIntents for 300 actions, charged twice: none
+ledger lag 0.0, mismatch 0.0; alerts now: ApprovalsWaiting:pending
+
+== Vault restarted and sealed mid-run (2026-12-07T14:51:53Z, 300 payments, 8 at a time)
+  restarted Vault: it comes back sealed and no key can sign
+  alerts while sealed: ApprovalsWaiting:pending
+  unsealed
+audit intact 300/300, fully sealed 300, incidents 12
+final map[settled:300] map[] after 74.9s
+proposed 300 in 68.5s = 4/s  p50 62ms  p95 313ms  max 1m5.991s  client retries 104
+fund: available moved 1000 (want 1000), held 0 -> 0; new incidents 0
+stripe: 300 PaymentIntents for 300 actions, charged twice: none
+ledger lag 0.0, mismatch 0.0; alerts now: ApprovalsWaiting:pending
+
+== Kafka stopped mid-run (2026-12-07T14:53:52Z, 300 payments, 8 at a time)
+  stopped Kafka for 2 minutes
+  ledger lag while stopped: 543.0
+  Kafka back
+audit intact 300/300, fully sealed 300, incidents 12
+final map[settled:300] map[] after 11.4s
+proposed 300 in 2.8s = 109/s  p50 62ms  p95 204ms  max 300ms  client retries 0
+fund: available moved 1000 (want 1000), held 0 -> 0; new incidents 9
+stripe: 300 PaymentIntents for 300 actions, charged twice: none
+ledger lag 543.0, mismatch 0.0; alerts now: ApprovalsWaiting:pending LedgerBehind:pending
+
+# Fourth run (Stripe: executors restarted after the cut so no connection survives; ledger: wait for catch-up; reconciliation now needs a payment missing for 10 minutes):
+
+== Stripe unreachable for 7 minutes (2026-12-07T15:02:06Z, 300 payments, 8 at a time)
+  cut the executor's route to Stripe for 7 minutes (executors restarted so no connection survives)
+  alerts while cut: ApprovalsWaiting:pending PaymentStuckInFlight:pending ProviderErrors:firing ServiceDown:pending; oldest in flight 453.546373347s
+  restored the route
+audit intact 300/300, fully sealed 293, incidents 21
+final map[settled:300] map[] after 545.9s
+proposed 300 in 2.7s = 113/s  p50 62ms  p95 147ms  max 171ms  client retries 0
+fund: available moved 1000 (want 1000), held 0 -> 0; new incidents 0
+stripe: 300 PaymentIntents for 300 actions, charged twice: none
+ledger lag 0.0 after 0s of waiting, mismatch 0.0; alerts now: ApprovalsWaiting:pending
+
+== Kafka stopped mid-run (2026-12-07T15:14:17Z, 300 payments, 8 at a time)
+  stopped Kafka for 2 minutes
+  ledger lag while stopped: 544.0
+  Kafka back
+audit intact 300/300, fully sealed 300, incidents 21
+final map[settled:300] map[] after 15.6s
+proposed 300 in 8.8s = 34/s  p50 102ms  p95 539ms  max 3.689s  client retries 0
+fund: available moved 1000 (want 1000), held 0 -> 0; new incidents 0
+stripe: 300 PaymentIntents for 300 actions, charged twice: none
+ledger lag 0.0 after 50s of waiting, mismatch 0.0; alerts now: ApprovalsWaiting:pending

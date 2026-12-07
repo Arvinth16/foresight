@@ -32,6 +32,8 @@ spec:
           envFrom: [{secretRef: {name: relay-env}}]
           env: [{name: GOMEMLIMIT, value: 100MiB}, {name: ADDR, value: ":8094"}, {name: REGISTRY, value: /s/registry.json}, {name: CA_FILE, value: /s/ca.crt}, {name: KAFKA_BROKERS, value: "kafka.foresight-data:9092"}]
           resources: {limits: {memory: 128Mi}}
+          readinessProbe: {httpGet: {path: "/", port: 8094, scheme: HTTP}, periodSeconds: 5, failureThreshold: 3}
+          livenessProbe: {httpGet: {path: "/", port: 8094, scheme: HTTP}, initialDelaySeconds: 10, periodSeconds: 10, failureThreshold: 6}
           securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
           volumeMounts: [{name: s, mountPath: /s, readOnly: true}]
       volumes: [{name: s, secret: {secretName: ledger-files, defaultMode: 0440}}]
@@ -55,6 +57,8 @@ spec:
           envFrom: [{secretRef: {name: ledger-env}}]
           env: [{name: GOMEMLIMIT, value: 100MiB}, {name: ADDR, value: ":8094"}, {name: REGISTRY, value: /s/registry.json}, {name: CA_FILE, value: /s/ca.crt}, {name: KAFKA_BROKERS, value: "kafka.foresight-data:9092"}]
           resources: {limits: {memory: 128Mi}}
+          readinessProbe: {httpGet: {path: "/", port: 8094, scheme: HTTP}, periodSeconds: 5, failureThreshold: 3}
+          livenessProbe: {httpGet: {path: "/", port: 8094, scheme: HTTP}, initialDelaySeconds: 10, periodSeconds: 10, failureThreshold: 6}
           securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
           volumeMounts: [{name: s, mountPath: /s, readOnly: true}]
       volumes: [{name: s, secret: {secretName: ledger-files, defaultMode: 0440}}]

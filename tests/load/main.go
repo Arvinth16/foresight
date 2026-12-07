@@ -57,6 +57,17 @@ func main() {
 	}
 	keys := map[string]ed25519.PrivateKey{"po": key("po"), "vendor": key("vendor"), "bankcheck": key("bankcheck")}
 	admin, treasury, bot := key("admin"), key("treasury"), key("bot")
+	// LOAD_RESUME=1 lifts every stop with an administrator-signed resume and exits. Only for the local
+	// cluster, after a test has deliberately tripped a stop (scripts/chaos.sh).
+	if os.Getenv("LOAD_RESUME") == "1" {
+		for _, who := range []string{"all", "bot"} {
+			sw := policy.Switch{Who: who, At: time.Now().UnixMilli()}
+			sw.Sig = sign.Sign(admin, "resume", sw.Body())
+			die(call("root", "POST", "/v1/resume", sw, nil))
+		}
+		fmt.Println("resumed")
+		return
+	}
 	b := make([]byte, 4)
 	rand.Read(b)
 	run := hex.EncodeToString(b)
@@ -123,10 +134,15 @@ func main() {
 	for _, id := range filed {
 		wait("record", id)
 	}
-	bad, err := propose("x"+run, "GB99EVIL", "1000")
-	fmt.Println("poisoned account:", bad.Phase, bad.Reason, err)
-	bad, err = propose("x"+run, "GB12ACME", "9999")
-	fmt.Println("inflated amount: ", bad.Phase, bad.Reason, err)
+	// LOAD_ATTACKS=0 skips the two deliberate attacks: each denial counts towards the agent's suspension
+	// (5 an hour), so back-to-back runs such as scripts/chaos.sh would otherwise suspend it.
+	if os.Getenv("LOAD_ATTACKS") != "0" {
+		bad, err := propose("x"+run, "GB99EVIL", "1000")
+		fmt.Println("poisoned account:", bad.Phase, bad.Reason, err)
+		bad, err = propose("x"+run, "GB12ACME", "9999")
+		fmt.Println("inflated amount: ", bad.Phase, bad.Reason, err)
+	}
+	fmt.Println("proposing", n) // scripts/chaos.sh waits for this line before it breaks anything
 	lat, got := make([]time.Duration, n), make([]engine.Action, n)
 	retries.Store(0)
 	t0 := time.Now()
@@ -143,7 +159,11 @@ func main() {
 	fmt.Printf("proposed %d in %.1fs = %.0f/s  p50 %v  p95 %v  max %v  client retries %d\n", n, el.Seconds(), float64(n)/el.Seconds(), lat[n/2].Round(time.Millisecond), lat[n*95/100].Round(time.Millisecond), lat[n-1].Round(time.Millisecond), retries.Load())
 	ph := map[engine.Phase]int{}
 	why := map[string]int{}
-	for try := 0; try < 150; try++ {
+	waitFor := 150 // seconds to wait for every payment to finish; LOAD_WAIT overrides it for outage tests
+	if w, err := strconv.Atoi(os.Getenv("LOAD_WAIT")); err == nil && w > 0 {
+		waitFor = w
+	}
+	for try := 0; try < waitFor; try++ {
 		ph, why = map[engine.Phase]int{}, map[string]int{}
 		var mu sync.Mutex
 		each(par, n, func(i int) {
@@ -163,6 +183,17 @@ func main() {
 		time.Sleep(time.Second)
 	}
 	fmt.Printf("final %v %v after %.1fs\n", ph, why, time.Since(t0).Seconds())
+	for i := range got { // show why the first refused payment was refused, field by field
+		var a engine.Action
+		if ph[engine.Denied] > 0 && call("ann", "GET", "/v1/actions/"+got[i].ID, nil, &a) == nil && a.Phase == engine.Denied {
+			for _, f := range a.Ruling.Decision.Fields {
+				if f.Verdict == evidence.Deny {
+					fmt.Printf("first denial %s: %s %s\n", a.ID, f.Field, f.Reason)
+				}
+			}
+			break
+		}
+	}
 	time.Sleep(12 * time.Second) // let the sealer and reconciler catch up
 	intact, sealed := 0, 0
 	for i := range got {

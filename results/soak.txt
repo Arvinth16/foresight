@@ -1,0 +1,74 @@
+# Soak: 10,000 payments of £10 through the kind cluster to Stripe test mode, 8 at a time (2026-12-07)
+-- before 15:44:45
+node foresight-control-plane cpu 21.59% mem 2.337GiB / 3.825GiB
+foresight-executor   executor-857fd477b9-hfvcn                         0
+foresight-executor   executor-857fd477b9-qnt5q                         0
+foresight-gateway    gateway-8476dff869-jbx9p                          0
+foresight-gateway    gateway-8476dff869-nmdxq                          0
+foresight-ledger     ledger-689f66c54f-xjd2f                           0
+foresight-ledger     relay-5f677b8c47-42nl4                            0
+foresight-policy     policy-5697b7c58-r7cxn                            0
+foresight-policy     policy-5697b7c58-rqlzk                            0
+foresight-sealer     sealer-6f89b984b6-26hdr                           0
+15.6992 MiB bank
+21.3008 MiB policy
+117.051 MiB gateway
+125.801 MiB executor
+34.7617 MiB sealer
+22.6719 MiB relay
+22.1836 MiB ledger
+125.754 MiB executor
+113.48 MiB gateway
+21.2422 MiB policy
+
+# First attempt, stopped at 17:07 after 82 minutes, still filing the 10,000 invoices: policy rulings took
+# longer than the executor's 5 s timeout and the control plane restarted. MongoDB's slow-query log showed why:
+#   - every ruling loaded up to 5,000 account anchors for all payees (it needs one), so time grew with the
+#     number of payees and a payee past the 5,000th would have lost its trusted account
+#   - the sequence-rule check ("a payee change shortly before a payment") scanned every recent action:
+#     no index on the tool name
+#   - the stop-switch lookup scanned its whole collection
+# Fixed: a ruling fetches only the anchor its action names; indexes on actions(action.tool, created_at)
+# and stops(who).
+
+# Second attempt, after the fixes above (2026-12-07)
+-- before 17:10:26
+node foresight-control-plane cpu 86.70% mem 2.554GiB / 3.825GiB
+foresight-executor   executor-76859b56cb-ggdqr                         0
+foresight-executor   executor-76859b56cb-vls9w                         0
+foresight-gateway    gateway-c5868cf74-qdwrg                           0
+foresight-gateway    gateway-c5868cf74-rwxmw                           0
+foresight-ledger     ledger-76fdf48cbb-c85kv                           0
+foresight-ledger     relay-74957c59b-29znj                             0
+foresight-policy     policy-74c8b58f77-q9c2d                           0
+foresight-policy     policy-74c8b58f77-xs8dm                           0
+foresight-sealer     sealer-5594948659-x5vrr                           0
+15.1953 MiB bank
+22.0273 MiB policy
+108.695 MiB gateway
+73.2656 MiB sealer
+96.3281 MiB executor
+20.0156 MiB relay
+22.5391 MiB ledger
+20.6133 MiB policy
+109.031 MiB gateway
+87.3906 MiB executor
+proposed 10000 in 1159.5s = 9/s  p50 53ms  p95 130ms  max 12m12.155s  client retries 342
+load tool stopped at 17:44:28 (its progress counter read 3,002 on one gateway, an undercount); proposals ran at about 12 a second, then slowed as MongoDB transactions took ~2 s and the control plane restarted (4 GB Docker VM). Every payment shares one payee record, whose reader count each payment increments: a hot document.
+waiting 12 minutes so the reconciler has asked Stripe about every payment made
+stripe: 13291 PaymentIntents for 13291 actions, charged twice: none
+settled in Foresight since the start: 10000; in flight: ; new incidents: 0
+74.8984 MiB executor
+56.6133 MiB gateway
+74.6367 MiB executor
+18.2188 MiB ledger
+57.7695 MiB gateway
+20.543 MiB policy
+22.4141 MiB relay
+105.047 MiB sealer
+8.68359 MiB bank
+20.6914 MiB policy
+in flight afterwards: 0 open, 0 parked. All 10,000 payments of this run were proposed and settled.
+Stripe's count since 17:10 also includes about 3,300 payments from the first attempt that settled late; every action was charged exactly once.
+Memory: executor and gateway fell (about 125 -> 75 MiB, 117 -> 57 MiB); the sealer grew 35 -> 105 MiB. Its loop reads every action and
+every seal on each pass, so its work and memory grow with history: the next scaling fix after the payee hot document.

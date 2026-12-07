@@ -70,7 +70,7 @@ func Stopped(reg *registry.Registry, log []Switch) string {
 }
 
 type Reader interface {
-	Facts(ctx context.Context, agent, contractID string) (Facts, error)
+	Facts(ctx context.Context, agent string, a contract.Action) (Facts, error)
 }
 
 // Ask is signed by the agent, so nobody can propose in its name.
@@ -132,7 +132,7 @@ type Service struct {
 }
 
 func (s *Service) Rule(ctx context.Context, q Ask) (Ruling, error) {
-	f, err := s.Read.Facts(ctx, q.Agent, q.Action.ContractID)
+	f, err := s.Read.Facts(ctx, q.Agent, q.Action)
 	if err != nil {
 		return Ruling{}, err
 	}
@@ -151,7 +151,7 @@ func (s *Service) Rule(ctx context.Context, q Ask) (Ruling, error) {
 	case !sign.Verify(s.Reg.Agents[q.Agent], "propose", Proposed{q.Agent, q.Action}, q.AgentSig):
 		deny("agent signature is invalid")
 	case Stopped(s.Reg, f.Switches) != "":
-		deny(Stopped(s.Reg, f.Switches))
+		r.Decision = evidence.Decision{Verdict: evidence.Deny, Fields: []evidence.FieldResult{{Field: Halted, Verdict: evidence.Deny, Reason: Stopped(s.Reg, f.Switches)}}}
 	case sus.Denials > 0 && f.Denials >= sus.Denials:
 		r.Decision = evidence.Decision{Verdict: evidence.Deny, Fields: []evidence.FieldResult{{Field: Suspended, Verdict: evidence.Deny,
 			Reason: fmt.Sprintf("agent suspended: %d denials in %ds", f.Denials, sus.WindowSecs)}}}
@@ -186,7 +186,9 @@ func (s *Service) Rule(ctx context.Context, q Ask) (Ruling, error) {
 		}
 	}
 	r.Digest = r.Action.Digest()
-	r.Sig = sign.Sign(s.Key, "ruling", r.Body())
+	if r.Sig = sign.Sign(s.Key, "ruling", r.Body()); r.Sig == "" {
+		return Ruling{}, errors.New("could not sign the ruling") // Vault unreachable or sealed: unavailable, never an unsigned ruling
+	}
 	return r, nil
 }
 

@@ -80,3 +80,32 @@ func TestForesightVectors(t *testing.T) {
 		t.Fatalf("approval digest %s", d)
 	}
 }
+
+// Found by FuzzCanonTransform: a value followed by bytes that are not JSON was accepted and the rest dropped.
+func TestTrailingGarbageIsRefused(t *testing.T) {
+	for _, in := range []string{"0A0", `{"a":1}x`, `[1]]`, `"s" "t"`, `1 2`, "true\x00"} {
+		if out, err := canon.Transform([]byte(in)); err == nil {
+			t.Errorf("%q accepted as %q", in, out)
+		}
+	}
+	for _, in := range []string{"0", " 1 ", `{"a":1}` + "\n"} {
+		if _, err := canon.Transform([]byte(in)); err != nil {
+			t.Errorf("%q refused: %v", in, err)
+		}
+	}
+}
+
+// Found by FuzzCanonTransform: above 2^53, RFC 8785 writes digits that name several integers, so 1e17 came
+// out as an integer literal the canonicaliser itself refused. The whole range is refused, however spelled.
+func TestAmbiguousLargeNumbersAreRefused(t *testing.T) {
+	for _, in := range []string{"1e17", "20000000000000112", "-1.5e20", "9007199254740994"} {
+		if out, err := canon.Transform([]byte(in)); err == nil {
+			t.Errorf("%s accepted as %s", in, out)
+		}
+	}
+	for _, in := range []string{"9007199254740992", "1e21", "1E30", "-4.5"} {
+		if _, err := canon.Transform([]byte(in)); err != nil {
+			t.Errorf("%s refused: %v", in, err)
+		}
+	}
+}

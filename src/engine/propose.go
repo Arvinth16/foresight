@@ -39,6 +39,10 @@ type Intake struct {
 
 var ErrBusy = errors.New("too many actions from this agent are waiting for people")
 
+// ErrUnavailable means the policy service could not rule, even after retrying: nothing was filed, and the
+// agent may propose again. Filing it as aborted would turn a database failover into lost payments.
+var ErrUnavailable = errors.New("the policy service is unavailable; nothing was filed, try again")
+
 func newID() string { b := make([]byte, 12); rand.Read(b); return "act_" + hex.EncodeToString(b) }
 
 // Propose certifies and rehearses. Nothing real changes.
@@ -79,9 +83,15 @@ func (e *Intake) Propose(ctx context.Context, agent string, in contract.Action, 
 		}
 		return e.Action(ctx, a.ID)
 	}
-	r, err := e.Policy.Rule(ctx, policy.Ask{ActionID: a.ID, Agent: agent, Action: in, AgentSig: agentSig})
-	if err != nil {
-		return finish(Aborted, "policy service unavailable")
+	var r policy.Ruling
+	for wait := 500 * time.Millisecond; ; wait *= 2 { // rides out a failover of a few seconds
+		if r, err = e.Policy.Rule(ctx, policy.Ask{ActionID: a.ID, Agent: agent, Action: in, AgentSig: agentSig}); err == nil {
+			break
+		}
+		if wait > 2*time.Second || ctx.Err() != nil {
+			return Action{}, ErrUnavailable
+		}
+		time.Sleep(wait)
 	}
 	if err := r.Check(e.Reg, a.ID, r.Digest); err != nil {
 		return finish(Aborted, err.Error())
@@ -162,7 +172,8 @@ func (s *Store) records(ctx context.Context, a contract.Action) ([]state.Record,
 }
 
 // Facts implements policy.Reader. Epochs are read in the same snapshot as everything else.
-func (s *Store) Facts(ctx context.Context, agent, contractID string) (f policy.Facts, err error) {
+func (s *Store) Facts(ctx context.Context, agent string, act contract.Action) (f policy.Facts, err error) {
+	contractID := act.ContractID
 	err = s.tx(ctx, func(ctx context.Context) error {
 		f = policy.Facts{}
 		c, err := one[contract.Contract](ctx, s.c("contracts"), contractID)
@@ -207,7 +218,14 @@ func (s *Store) Facts(ctx context.Context, agent, contractID string) (f policy.F
 				f.Atts = append(f.Atts, at...)
 			}
 			if rule.Rule == contract.Anchor {
-				an, err := many[evidence.Anchor](ctx, s.c("anchors"), bson.M{"field": field}, options.Find().SetSort(bson.M{"seq": -1}).SetLimit(5000))
+				// Only the record the action names: the policy looks up "<field>/<canonical value of AnchorKey>".
+				// Loading every record for the field grew with the number of payees and was cut off at 5,000.
+				raw := act.Args[rule.AnchorKey]
+				keys := bson.A{raw}
+				if k, err := contract.Canonical(c.Fields[rule.AnchorKey].Format, raw); err == nil && k != raw {
+					keys = append(keys, k)
+				}
+				an, err := many[evidence.Anchor](ctx, s.c("anchors"), bson.M{"field": field, "key": bson.M{"$in": keys}}, options.Find().SetSort(bson.M{"seq": -1}).SetLimit(100))
 				if err != nil {
 					return err
 				}
@@ -253,6 +271,6 @@ func (s *Store) denials(ctx context.Context, agent string) (int, error) {
 	}
 	n, err := s.c("actions").CountDocuments(ctx, bson.M{"agent": agent, "phase": Denied,
 		"created_at":                   bson.M{"$gte": time.Now().Add(-time.Duration(sus.WindowSecs) * time.Second)},
-		"ruling.decision.fields.field": bson.M{"$ne": policy.Suspended}}, options.Count().SetLimit(int64(sus.Denials)))
+		"ruling.decision.fields.field": bson.M{"$nin": bson.A{policy.Suspended, policy.Halted}}}, options.Count().SetLimit(int64(sus.Denials)))
 	return int(n), err
 }

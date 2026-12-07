@@ -36,6 +36,16 @@ func (s *Store) Incidents(ctx context.Context) ([]Incident, error) {
 	return many[Incident](ctx, s.c("incidents"), bson.M{}, options.Find().SetSort(bson.M{"at": -1}).SetLimit(100))
 }
 
+// ProviderLag is how long a payment provider may take to show a payment in its own records. Asking sooner
+// raised a false "the bank does not have it" under load in testing, and the same lag could hide a real
+// payment the executor recorded as stopped.
+var ProviderLag = 2 * time.Minute
+
+// ProviderMissing is how long a payment we made must stay absent from the provider's records, across fresh
+// lookups on every pass, before it is an incident. Finding a payment is proof; not finding one is not:
+// in testing, Stripe's listing still lacked 9 of 300 payments two minutes after it had confirmed them.
+var ProviderMissing = 10 * time.Minute
+
 // Reconcile compares the executor's own intents with the bank and with the shared record, and stops
 // everything if they disagree. Editing the shared record cannot hide a payment from it.
 func (e *Executor) Reconcile(ctx context.Context) error {
@@ -63,11 +73,16 @@ func (e *Executor) Reconcile(ctx context.Context) error {
 		}
 		eff := state.Tools[it.Action.Tool].External(it.Action.Args)
 		if why == "" && done && eff != nil && eff.Idempotent { // only the bank can be asked
+			if time.Since(it.At) < ProviderLag { // its records may not show a payment this recent yet
+				return nil // left unchecked: asked again on a later pass
+			}
 			known, payload, err := e.Sender.Known(ctx, it.ID)
 			if err != nil {
 				return err
 			}
 			switch {
+			case it.State == "settled" && !known && time.Since(it.At) < ProviderMissing:
+				return nil // not yet: asked again on the next pass
 			case it.State == "settled" && !known:
 				why = "we recorded a payment the bank does not have"
 			case it.State == "settled" && !maps.Equal(payload, eff.Payload):
@@ -168,6 +183,10 @@ func (s *Sealer) Seal(ctx context.Context) (n int, err error) {
 			continue
 		}
 		sl := audit.Seal{Action: a.ID, N: a.AuditN, Head: a.AuditHead}.Signed(s.Key)
+		if sl.Sig == "" { // Vault unreachable or sealed: write nothing, seal it on a later pass
+			errs = append(errs, fmt.Errorf("%s: could not sign the seal", a.ID))
+			continue
+		}
 		if _, err := s.seals().ReplaceOne(ctx, bson.M{"_id": a.ID}, sl, options.Replace().SetUpsert(true)); err != nil {
 			return n, err
 		}

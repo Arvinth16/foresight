@@ -258,11 +258,15 @@ func runExecutor(ctx context.Context) error {
 			if err := e.Reconcile(ctx); err != nil && ctx.Err() == nil {
 				slog.Warn("reconcile", "err", err)
 			}
+			if err := e.Observe(ctx); err != nil && ctx.Err() == nil {
+				slog.Warn("observe", "err", err)
+			}
 			time.Sleep(5 * time.Second)
 		}
 	}()
 	health := http.NewServeMux()
 	health.Handle("GET /metrics", metrics.Handler()) // counts only, no values
+	health.HandleFunc("GET /readyz", ready(st))
 	health.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "ok") })
 	go listen(ctx, env("ADDR", "127.0.0.1:8092"), health)
 	queue.Work(ctx, rd, e, 16, 2*time.Second)
@@ -279,6 +283,10 @@ func runSealer(ctx context.Context) error {
 		return err
 	}
 	s := &engine.Sealer{Store: st, Key: k}
+	health := http.NewServeMux()
+	health.HandleFunc("GET /readyz", ready(st))
+	health.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "ok") })
+	go listen(ctx, env("ADDR", "127.0.0.1:8093"), health)
 	for ctx.Err() == nil {
 		if n, err := s.Seal(ctx); err != nil {
 			slog.Error("seal", "sealed", n, "err", err)
@@ -318,4 +326,16 @@ func listen(ctx context.Context, addr string, h http.Handler) error {
 		return err
 	}
 	return nil
+}
+
+// ready answers a readiness probe: 200 while the database answers, 503 otherwise, so Kubernetes stops
+// sending work to a replica that cannot reach it.
+func ready(st *engine.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if err := st.Ready(r.Context()); err != nil {
+			http.Error(w, "database unreachable", http.StatusServiceUnavailable)
+			return
+		}
+		fmt.Fprint(w, "ok")
+	}
 }

@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"context"
 	"fmt"
 	"testing"
 	"time"
@@ -360,4 +361,47 @@ func TestNotDeliveredWaitsOutTheOrderLife(t *testing.T) {
 	r.In.DB.Collection("intents").UpdateOne(ctx, bson.M{"_id": a.ID}, bson.M{"$set": bson.M{"lease": time.Now().Add(-3 * time.Minute)}})
 	r.Ok(r.Ex.Sweep(ctx))
 	r.Phase(a.ID, engine.Aborted)
+}
+
+// lagging is a provider whose records do not show any payment yet, as Stripe's listing did under load.
+type lagging struct{ engine.Sender }
+
+func (lagging) Known(context.Context, string) (bool, map[string]string, error) {
+	return false, nil, nil
+}
+
+// A payment the provider does not show yet is not an incident until it has had time to appear; once that
+// time has passed, it is.
+func TestProviderLagIsNotAnIncident(t *testing.T) {
+	r := rig.New(t)
+	a := r.Propose(r.Invoice("i1"), engine.Ready)
+	r.Ok(r.Ex.Dispatch(ctx, a.ID))
+	r.Ex.Sender = lagging{r.Ex.Sender}
+	defer func() { engine.ProviderLag, engine.ProviderMissing = 0, 0 }()
+	for _, lag := range [][2]time.Duration{{time.Hour, 0}, {0, time.Hour}} { // not asked yet; asked but not yet missing long enough
+		engine.ProviderLag, engine.ProviderMissing = lag[0], lag[1]
+		r.Ok(r.Ex.Reconcile(ctx))
+		if x, _ := r.In.Incidents(ctx); len(x) != 0 {
+			t.Fatalf("raised while the provider may still be catching up (%v): %v", lag, x)
+		}
+	}
+	engine.ProviderLag, engine.ProviderMissing = 0, 0
+	r.Ok(r.Ex.Reconcile(ctx))
+	if x, _ := r.In.Incidents(ctx); len(x) != 1 {
+		t.Fatalf("a payment still missing after the lag was not raised: %v", x)
+	}
+}
+
+// Found by the 10,000-payment soak: a ruling loaded the newest 5,000 trusted accounts of every payee and
+// looked for its own among them. A payee past the 5,000th lost its trusted account. Now a ruling fetches
+// only the payee its action names.
+func TestManyPayeesKeepTheirTrustedAccount(t *testing.T) {
+	r := rig.New(t)
+	docs := make([]any, 5001)
+	for i := range docs { // newer records for other payees; unsigned, so they count for nothing anyway
+		docs[i] = evidence.Anchor{Field: "account", Key: fmt.Sprintf("other-%d", i), Value: "GB00OTHER", Seq: time.Now().UnixMilli() + int64(i), At: 1}
+	}
+	_, err := r.In.DB.Collection("anchors").InsertMany(ctx, docs)
+	r.Ok(err)
+	r.Propose(r.Invoice("i1"), engine.Ready)
 }

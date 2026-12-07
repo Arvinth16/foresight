@@ -57,6 +57,13 @@ func (g *Gateway) Handler() http.Handler {
 
 	m := http.NewServeMux()
 	m.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
+	m.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
+		if err := g.Engine.Store.Ready(r.Context()); err != nil {
+			http.Error(w, "database unreachable", http.StatusServiceUnavailable)
+			return
+		}
+		w.Write([]byte("ok"))
+	})
 	m.Handle("GET /metrics", promhttp.HandlerFor(g.reg, promhttp.HandlerOpts{}))
 	m.HandleFunc("POST /oauth/token", g.token)
 	on := func(p, scope string, h handler) {
@@ -166,8 +173,10 @@ func fail(w http.ResponseWriter, err error) {
 		code, msg = 409, "conflict: the item already exists or has changed"
 	case errors.Is(err, errLimited), errors.Is(err, engine.ErrBusy):
 		code, msg = 429, err.Error()
-	case errors.Is(err, errUnavailable):
+	case errors.Is(err, errUnavailable), errors.Is(err, engine.ErrUnavailable):
 		code, msg = 503, err.Error()
+	case mongo.IsTimeout(err), mongo.IsNetworkError(err), errors.Is(err, context.DeadlineExceeded):
+		code, msg = 503, "the database is unavailable; try again" // e.g. during a failover
 	case errors.As(err, &b):
 		code, msg = 400, b.Error()
 	}

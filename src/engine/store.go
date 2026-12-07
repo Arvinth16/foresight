@@ -98,7 +98,9 @@ func (s *Store) Indexes(ctx context.Context) error {
 		"votes":   {{Keys: bson.D{{Key: "action", Value: 1}, {Key: "at", Value: 1}}}},
 		"cancels": {{Keys: bson.D{{Key: "at", Value: 1}}}},
 		"actions": {{Keys: bson.D{{Key: "phase", Value: 1}, {Key: "not_before", Value: 1}}}, {Keys: bson.D{{Key: "phase", Value: 1}, {Key: "checked", Value: 1}}},
-			{Keys: bson.D{{Key: "created_at", Value: -1}}}, {Keys: bson.D{{Key: "agent", Value: 1}, {Key: "phase", Value: 1}}}},
+			{Keys: bson.D{{Key: "created_at", Value: -1}}}, {Keys: bson.D{{Key: "agent", Value: 1}, {Key: "phase", Value: 1}}},
+			{Keys: bson.D{{Key: "action.tool", Value: 1}, {Key: "created_at", Value: -1}}}}, // sequence rules: recent actions of one tool
+		"stops":      {{Keys: bson.D{{Key: "who", Value: 1}}}},
 		"audit":      {{Keys: bson.D{{Key: "action", Value: 1}, {Key: "n", Value: 1}}, Options: options.Index().SetUnique(true)}},
 		"evidence":   {{Keys: bson.D{{Key: "tx_key", Value: 1}, {Key: "source", Value: 1}, {Key: "field", Value: 1}, {Key: "seq", Value: -1}}, Options: options.Index().SetUnique(true)}},
 		"anchors":    {{Keys: bson.D{{Key: "field", Value: 1}, {Key: "key", Value: 1}, {Key: "seq", Value: -1}}, Options: options.Index().SetUnique(true)}},
