@@ -78,3 +78,7 @@ caught           canon trailing data
 caught           canon ambiguous numbers
 (the two canon mutations first failed to compile as written; rewritten as '&& false' and rerun)
 not caught: none (68 of 68)
+
+# 2026-12-07: anchor lookup for the named payee only
+caught           anchor for the named payee
+not caught: none (69 of 69)
