@@ -82,3 +82,198 @@ not caught: none (68 of 68)
 # 2026-12-07: anchor lookup for the named payee only
 caught           anchor for the named payee
 not caught: none (69 of 69)
+
+# 2026-12-07 evening: full run after the payee version check, AP2 and the other changes (70 mutations)
+caught           AP2 mandate re-derived at ruling
+caught           anchor for the named payee
+caught           missing only after a while
+caught           policy outage retried
+caught           no unsigned seal
+caught           no unsigned ruling
+caught           stop denials do not suspend
+caught           provider lag grace
+caught           canon trailing data
+caught           canon ambiguous numbers
+caught           approval count
+caught           executor passkey check
+caught           epoch check
+caught           policy deny at commit
+caught           daily limit
+caught           funds check
+caught           approved diff binding
+caught           payee version checked before sending
+caught           no blind email retry
+caught           votes before cooling
+caught           cooling-off
+caught           two people resolve
+caught           agent signature
+caught           mandate signature
+caught           contract floor
+caught           revocation
+caught           kill switch
+caught           resume signature
+caught           evidence signature
+caught           passkey enrolment
+caught           stop on mismatch
+caught           ledger comparison
+caught           seal prefix
+caught           deny with no evidence
+caught           deny with no trusted record
+caught           free text label
+caught           free text length
+caught           transform rewrite
+caught           people approve a transform
+caught           suspension
+caught           thresholds
+caught           fresh account match
+caught           sequence same-thing match
+caught           sequence deny
+caught           wait out the order life (tla)
+caught           card number in free text
+caught           link in free text
+caught           registry signature
+caught           enrolment signature at filing
+caught           only trusted domains removed
+caught           trusted domain validation
+caught           delegation narrowing at ruling
+caught           delegation signature at ruling
+caught           delegation narrowing at intake
+caught           delegation signature at intake
+caught           parent revocation
+caught           one effect per root mandate
+caught           commit rules on the signed action
+caught           sandbox tool pin
+caught           deposit signature
+caught           record change signature
+caught           deposit applied once
+caught           older record change ignored
+caught           record in use waits
+caught           bad filing cannot stall sweep
+caught           bad filing rejected once
+caught           bank signature
+caught           admit needs verified votes
+caught           vote only while it is open
+caught           cancel applied
+not caught: none
+
+# 2026-12-08: CLEAN FULL RERUN. Earlier runs on 2026-12-07 (the 8 added after fuzzing/chaos, the anchor check, and the evening full run) overlapped times when the test MongoDB was stopped or killed, so their 'caught' lines are void; mutate.py now aborts when a database is unreachable. (70 mutations)
+caught           AP2 mandate re-derived at ruling
+caught           anchor for the named payee
+caught           missing only after a while
+caught           policy outage retried
+caught           no unsigned seal
+caught           no unsigned ruling
+caught           stop denials do not suspend
+caught           provider lag grace
+ABORT: a test database is unreachable; results so far are void.
+(aborted after 8 above: the Docker VM ran out of memory and killed the test MongoDB; rerun with two test packages at a time)
+caught           AP2 mandate re-derived at ruling
+caught           anchor for the named payee
+caught           missing only after a while
+caught           policy outage retried
+caught           no unsigned seal
+caught           no unsigned ruling
+caught           stop denials do not suspend
+ABORT: a test database is unreachable; results so far are void.
+(aborted after 7 above, at the same point: rerun one test package at a time, with leftover test databases dropped before each mutation)
+caught           AP2 mandate re-derived at ruling  [test MongoDB 1.082GiB]
+caught           anchor for the named payee  [test MongoDB 1.572GiB]
+caught           missing only after a while  [test MongoDB 1.69GiB]
+caught           policy outage retried  [test MongoDB 2.03GiB]
+caught           no unsigned seal  [test MongoDB 2.372GiB]
+caught           no unsigned ruling  [test MongoDB 2.859GiB]
+caught           stop denials do not suspend  [test MongoDB 2.959GiB]
+caught           provider lag grace  [test MongoDB 2.892GiB]
+caught           canon trailing data  [test MongoDB 2.741GiB]
+caught           canon ambiguous numbers  [test MongoDB 2.701GiB]
+caught           approval count  [test MongoDB 2.688GiB]
+caught           executor passkey check  [test MongoDB 2.766GiB]
+caught           epoch check  [test MongoDB 2.726GiB]
+caught           policy deny at commit  [test MongoDB 2.732GiB]
+caught           daily limit  [test MongoDB 2.763GiB]
+caught           funds check  [test MongoDB 2.791GiB]
+caught           approved diff binding  [test MongoDB 3.077GiB]
+caught           payee version checked before sending  [test MongoDB 2.98GiB]
+caught           no blind email retry  [test MongoDB 2.999GiB]
+caught           votes before cooling  [test MongoDB 2.996GiB]
+caught           cooling-off  [test MongoDB 2.995GiB]
+caught           two people resolve  [test MongoDB 3.002GiB]
+caught           agent signature  [test MongoDB 3.005GiB]
+caught           mandate signature  [test MongoDB 3.003GiB]
+caught           contract floor  [test MongoDB 3.087GiB]
+ABORT: a test database is unreachable; results so far are void.
+(aborted after 25 above: the test MongoDB's memory grew to about 3 GB over the run; rerun restarting it whenever it passes 1.5 GB)
+caught           AP2 mandate re-derived at ruling  [test MongoDB 845.3MiB]
+caught           anchor for the named payee  [test MongoDB 1.267GiB]
+caught           missing only after a while  [test MongoDB 1.76GiB]
+caught           policy outage retried  [test MongoDB 808.2MiB]
+caught           no unsigned seal  [test MongoDB 1.346GiB]
+caught           no unsigned ruling  [test MongoDB 1.92GiB]
+caught           stop denials do not suspend  [test MongoDB 486.1MiB]
+caught           provider lag grace  [test MongoDB 886.3MiB]
+caught           canon trailing data  [test MongoDB 1.561GiB]
+caught           canon ambiguous numbers  [test MongoDB 1.006GiB]
+caught           approval count  [test MongoDB 1.032GiB]
+caught           executor passkey check  [test MongoDB 1.127GiB]
+caught           epoch check  [test MongoDB 1.656GiB]
+caught           policy deny at commit  [test MongoDB 498.8MiB]
+caught           daily limit  [test MongoDB 629.6MiB]
+caught           funds check  [test MongoDB 806.2MiB]
+caught           approved diff binding  [test MongoDB 1.184GiB]
+caught           payee version checked before sending  [test MongoDB 1.405GiB]
+caught           no blind email retry  [test MongoDB 1.822GiB]
+caught           votes before cooling  [test MongoDB 831.8MiB]
+caught           cooling-off  [test MongoDB 1.283GiB]
+caught           two people resolve  [test MongoDB 1.567GiB]
+caught           agent signature  [test MongoDB 957.5MiB]
+caught           mandate signature  [test MongoDB 1.063GiB]
+caught           contract floor  [test MongoDB 1.348GiB]
+caught           revocation  [test MongoDB 1.365GiB]
+caught           kill switch  [test MongoDB 1.45GiB]
+caught           resume signature  [test MongoDB 1.831GiB]
+caught           evidence signature  [test MongoDB 887.4MiB]
+caught           passkey enrolment  [test MongoDB 1.256GiB]
+caught           stop on mismatch  [test MongoDB 1.587GiB]
+caught           ledger comparison  [test MongoDB 1.565GiB]
+caught           seal prefix  [test MongoDB 935.3MiB]
+caught           deny with no evidence  [test MongoDB 991.3MiB]
+caught           deny with no trusted record  [test MongoDB 1.084GiB]
+caught           free text label  [test MongoDB 1.146GiB]
+caught           free text length  [test MongoDB 1.216GiB]
+caught           transform rewrite  [test MongoDB 1.351GiB]
+caught           people approve a transform  [test MongoDB 1.621GiB]
+ABORT: a test database is unreachable; results so far are void.
+(aborted after 39 above: a restart of the test MongoDB timed out mid-checkpoint; the remaining 31, with a 60 s shutdown allowance)
+caught           suspension  [test MongoDB 612.1MiB]
+caught           thresholds  [test MongoDB 614.8MiB]
+caught           fresh account match  [test MongoDB 640.2MiB]
+caught           sequence same-thing match  [test MongoDB 685.8MiB]
+caught           sequence deny  [test MongoDB 761.6MiB]
+caught           wait out the order life (tla)  [test MongoDB 1.156GiB]
+caught           card number in free text  [test MongoDB 1.838GiB]
+caught           link in free text  [test MongoDB 1.116GiB]
+caught           registry signature  [test MongoDB 1.666GiB]
+caught           enrolment signature at filing  [test MongoDB 973.5MiB]
+caught           only trusted domains removed  [test MongoDB 1.036GiB]
+caught           trusted domain validation  [test MongoDB 1.21GiB]
+caught           delegation narrowing at ruling  [test MongoDB 1.268GiB]
+caught           delegation signature at ruling  [test MongoDB 1.328GiB]
+caught           delegation narrowing at intake  [test MongoDB 1.388GiB]
+caught           delegation signature at intake  [test MongoDB 1.45GiB]
+caught           parent revocation  [test MongoDB 1.594GiB]
+caught           one effect per root mandate  [test MongoDB 631.4MiB]
+caught           commit rules on the signed action  [test MongoDB 756.1MiB]
+caught           sandbox tool pin  [test MongoDB 826MiB]
+caught           deposit signature  [test MongoDB 830.1MiB]
+caught           record change signature  [test MongoDB 835.9MiB]
+caught           deposit applied once  [test MongoDB 877.8MiB]
+caught           older record change ignored  [test MongoDB 881.5MiB]
+caught           record in use waits  [test MongoDB 897.1MiB]
+caught           bad filing cannot stall sweep  [test MongoDB 902MiB]
+caught           bad filing rejected once  [test MongoDB 907.5MiB]
+caught           bank signature  [test MongoDB 1.475GiB]
+caught           admit needs verified votes  [test MongoDB 1.573GiB]
+caught           vote only while it is open  [test MongoDB 621.2MiB]
+caught           cancel applied  [test MongoDB 715.5MiB]
+not caught: none
+CLEAN RESULT (2026-12-08): 39 + 31 = 70 of 70 caught, each with the test MongoDB reachable (mutate.py aborts otherwise).

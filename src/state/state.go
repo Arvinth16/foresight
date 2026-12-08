@@ -13,12 +13,10 @@ import (
 
 // Record is one business document. Lock names the action that has reserved it.
 type Record struct {
-	ID   string `json:"id" bson:"_id"`
-	V    int64  `json:"v" bson:"v"`
-	Lock string `json:"lock,omitempty" bson:"lock,omitempty"`
-	// Readers counts in-flight actions relying on this record staying as it is.
-	Readers int               `json:"readers,omitempty" bson:"readers,omitempty"`
-	Data    map[string]string `json:"data" bson:"data"`
+	ID   string            `json:"id" bson:"_id"`
+	V    int64             `json:"v" bson:"v"`
+	Lock string            `json:"lock,omitempty" bson:"lock,omitempty"`
+	Data map[string]string `json:"data" bson:"data"`
 }
 
 // Fork is a private copy of the records an action touches.

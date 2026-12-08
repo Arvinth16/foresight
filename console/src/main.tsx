@@ -52,7 +52,7 @@ function Detail({ a, me, reload }: { a: Action; me?: Me; reload: () => void }) {
 }
 
 function App() {
-  const [inn, setIn] = useState(false), [me, setMe] = useState<Me>(), [inc, setInc] = useState<Incident[]>([]), [list, setList] = useState<Action[]>([]), [sel, setSel] = useState(""), [err, setErr] = useState("");
+  const [inn, setIn] = useState(false), [me, setMe] = useState<Me>(), [inc, setInc] = useState<Incident[]>([]), [list, setList] = useState<Action[]>([]), [sel, setSel] = useState(location.hash.slice(1)) /* /#act_… opens that action: the link the MCP server hands out for approval */, [err, setErr] = useState("");
   const load = useCallback(() => { call<Action[]>("GET", "/v1/actions").then(x => { setList(x); setErr(""); }).catch(e => setErr((e as Error).message)); call<Incident[]>("GET", "/v1/incidents").then(setInc).catch(() => undefined); call<Me>("GET", "/v1/passkeys").then(setMe).catch(() => undefined); }, []);
   useEffect(() => { if (!inn) return; load(); const t = setInterval(load, 2000); return () => clearInterval(t); }, [inn, load]);
   if (!inn) return <Login done={() => setIn(true)} />;
@@ -61,7 +61,7 @@ function App() {
     {inc.map(i => <p key={i.id} role="alert"><b>{i.kind}</b> {i.detail}</p>)}
     {me && !me.passkeys.some(p => p.sig) && (me.passkeys.length ? <p>Your passkey is waiting for an administrator to enrol it.</p> : <button className="plain" onClick={() => register().then(load).catch(e => setErr((e as Error).message))}>Add your passkey</button>)}
     <button className="plain stop" onClick={() => { if (confirm("Stop every payment now? Only an administrator can resume.")) call("POST", "/v1/stop/all").then(load).catch(e => setErr((e as Error).message)); }}>Stop everything</button>{err && <p role="alert">{err}</p>}
-    {list.map(x => <button key={x.id} aria-current={x.id === a?.id} onClick={() => setSel(x.id)}><span className={"tag " + x.phase}>{WORDS[x.phase] ?? x.phase}</span>{x.action.tool.replaceAll("_", " ")}<small>{x.agent} · {new Date(x.created_at).toLocaleTimeString()}</small></button>)}
+    {list.map(x => <button key={x.id} aria-current={x.id === a?.id} onClick={() => { setSel(x.id); history.replaceState(null, "", "#" + x.id); }}><span className={"tag " + x.phase}>{WORDS[x.phase] ?? x.phase}</span>{x.action.tool.replaceAll("_", " ")}<small>{x.agent} · {new Date(x.created_at).toLocaleTimeString()}</small></button>)}
     {!list.length && !err && <p>No actions yet.</p>}</nav>{a && <Detail key={a.id} a={a} me={me} reload={load} />}</main>;
 }
 createRoot(document.getElementById("root")!).render(<StrictMode><App /></StrictMode>);

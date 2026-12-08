@@ -1,7 +1,8 @@
 """Remove one safeguard at a time in a copy; the tests must notice. Prints survivors."""
-import pathlib, shutil, subprocess, sys, tempfile
+import pathlib, shutil, subprocess, sys, tempfile, time
 root = pathlib.Path(__file__).resolve().parent.parent
 M = [
+ ("src/policy/guard.go", "if err := ap2.Matches(reg, cur); err != nil {", "if err := ap2.Matches(reg, cur); err != nil && false {", "AP2 mandate re-derived at ruling"),
  ("src/engine/propose.go", 'bson.M{"field": field, "key": bson.M{"$in": keys}}, options.Find().SetSort(bson.M{"seq": -1}).SetLimit(100))', 'bson.M{"field": field}, options.Find().SetSort(bson.M{"seq": -1}).SetLimit(5000)); _ = keys', "anchor for the named payee"),
  ("src/engine/watch.go", 'case it.State == "settled" && !known && time.Since(it.At) < ProviderMissing:', "case false:", "missing only after a while"),
  ("src/engine/propose.go", "if wait > 2*time.Second || ctx.Err() != nil {", "if true {", "policy outage retried"),
@@ -18,8 +19,8 @@ M = [
  ("src/engine/execute.go", '"pence": bson.M{"$lte": x.cap - amt}, ', '', "daily limit"),
  ("src/engine/execute.go", '"available": bson.M{"$gte": amt}', '"available": bson.M{"$gte": int64(-1 << 60)}', "funds check"),
  ("src/engine/execute.go", "	if sum != a.DiffSum {\n		if r.Approvals > 0 {", "	if sum != a.DiffSum {\n		if false {", "approved diff binding"),
- ("src/engine/execute.go", 'bson.M{"$inc": bson.M{"readers": 1}}', 'bson.M{"$inc": bson.M{"readers": 0}}', "reader protection"),
- ("src/engine/execute.go", "case eff.Idempotent && it.Attempts < maxAttempts:", "case it.Attempts < maxAttempts:", "no blind email retry"),
+ ("src/engine/send.go", "func (e *Executor) readsChanged(ctx context.Context, it Intent) (bool, error) {\n", "func (e *Executor) readsChanged(ctx context.Context, it Intent) (bool, error) {\n\treturn false, nil\n", "payee version checked before sending"),
+ ("src/engine/send.go", "case eff.Idempotent && it.Attempts < maxAttempts:", "case it.Attempts < maxAttempts:", "no blind email retry"),
  ("src/engine/execute.go", 'if err := e.voted(ctx, a, r.Approvals); err != nil {\n			return err\n		}\n		if _, err := e.c("cooling")', 'if _, err := e.c("cooling")', "votes before cooling"),
  ("src/engine/execute.go", "return !time.Now().Before(c.Until), nil", "return !c.Until.IsZero(), nil", "cooling-off"),
  ("src/engine/recover.go", "		if len(people) < 2 {", "		if len(people) < 1 {", "two people resolve"),
@@ -66,7 +67,7 @@ M = [
  ("src/engine/admin.go", 'if !sign.Verify(s.Reg.Admin, "record", p.Body(), p.Sig) {', "if false {", "record change signature"),
  ("src/engine/admin.go", 'if ok, err := e.applied(ctx, "deposit/"+d.ID); !ok {\n\t\t\treturn err\n\t\t}', "", "deposit applied once"),
  ("src/engine/admin.go", "if exists && cur.PutAt >= p.At {", "if false {", "older record change ignored"),
- ("src/engine/admin.go", 'if exists && (cur.Lock != "" || cur.Readers > 0) {', "if false {", "record in use waits"),
+ ("src/engine/admin.go", 'if exists && cur.Lock != "" {', "if false {", "record in use waits"),
  ("src/engine/recover.go", "admin := e.ApplyAdmin(ctx) //", "var admin error\n\tif err := e.ApplyAdmin(ctx); err != nil {\n\t\treturn err\n\t} //", "bad filing cannot stall sweep"),
  ("src/engine/admin.go", 'return e.reject(ctx, "deposit/"+d.ID, err)', "return err", "bad filing rejected once"),
  ("src/bank/bank.go", '|| !sign.Verify(s.Executor, "order", o, r.Header.Get("X-Signature"))', "", "bank signature"),
@@ -82,13 +83,29 @@ for f, a, b, name in M:
     d = pathlib.Path(tempfile.mkdtemp()); 
     for x in ("src", "tests", "go.mod", "go.sum"):
         (shutil.copytree if (root / x).is_dir() else shutil.copy)(root / x, d / x)
+    # start each mutation from a clean test database: a test that dies mid-way leaves its database behind
+    subprocess.run(["docker", "exec", "foresight-testdb", "mongosh", "--quiet", "--eval",
+        'db.adminCommand({listDatabases:1,nameOnly:true}).databases.forEach(x=>{if(/^(fs_t_|funds_)/.test(x.name))db.getSiblingDB(x.name).dropDatabase()})'], capture_output=True)
     p = d / f; s = p.read_text()
     if s.count(a) < 1: print("NOT FOUND", name); alive.append(name); continue
     p.write_text(s.replace(a, b, 1))
     if f == "src/engine/execute.go": subprocess.run(["sh", "-c", "command -v goimports >/dev/null && goimports -w " + str(p)])
-    r = subprocess.run(["go", "test", "-vet=off", "-failfast", "./tests/engine/", "./tests/gateway/", "./tests/evidence/", "./tests/registry/", "./tests/canon/", "./tests/fuzz/", "-run", "^Test[^CH]|^Fuzz|TestContract|TestCompromised|TestChanges|TestHigh|TestCooling|TestRace|TestCancel"], cwd=d, capture_output=True, text=True)
+    r = subprocess.run(["go", "test", "-vet=off", "-failfast", "-p", "1", "./tests/engine/", "./tests/gateway/", "./tests/evidence/", "./tests/registry/", "./tests/canon/", "./tests/fuzz/", "-run", "^Test[^CH]|^Fuzz|TestContract|TestCompromised|TestChanges|TestHigh|TestCooling|TestRace|TestCancel"], cwd=d, capture_output=True, text=True)
     out = r.stdout + r.stderr
+    # a test that failed because a database was down caught nothing: stop rather than count it
+    if any(x in out for x in ("server selection error", "connection refused", "failed to connect")):
+        print("ABORT: a test database is unreachable; results so far are void.", flush=True); sys.exit(2)
     state = "SURVIVED" if r.returncode == 0 else ("does not compile" if "build failed" in out else "caught")
     if state != "caught": alive.append(name)
-    print(f"{state:16} {name}" + ("" if state == "caught" else " :: " + out[-200:].replace("\n", " ")), flush=True); shutil.rmtree(d)
+    mem = subprocess.run(["docker", "stats", "--no-stream", "--format", "{{.MemUsage}}", "foresight-testdb"], capture_output=True, text=True).stdout.split("/")[0].strip()
+    if mem.endswith("GiB") and float(mem[:-3]) > 1.5:
+        # the test MongoDB's memory grows with every database the tests create and drop, until the 4 GB
+        # Docker VM kills it; restart it before that and wait until it is primary again
+        subprocess.run(["docker", "stop", "-t", "60", "foresight-testdb"], capture_output=True)  # room for its final checkpoint
+        subprocess.run(["docker", "start", "foresight-testdb"], capture_output=True)
+        for _ in range(60):
+            ok = subprocess.run(["docker", "exec", "foresight-testdb", "mongosh", "--quiet", "--eval", "db.hello().isWritablePrimary"], capture_output=True, text=True).stdout
+            if "true" in ok: break
+            time.sleep(2)
+    print(f"{state:16} {name}" + f"  [test MongoDB {mem}]" + ("" if state == "caught" else " :: " + out[-200:].replace("\n", " ")), flush=True); shutil.rmtree(d)
 print("not caught:", alive or "none")

@@ -5,10 +5,12 @@ import (
 	"crypto"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"foresight/src/metrics"
 	"foresight/src/vault"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -109,6 +111,9 @@ func runGateway(ctx context.Context) error {
 	au, err := auth.Load(env("CLIENTS", "config/local/clients.json"), seed.Seed())
 	if err != nil {
 		return err
+	}
+	if r := os.Getenv("TOKEN_RESOURCES"); r != "" { // RFC 8707: other services clients may get tokens for, such as the MCP server
+		au.Resources = strings.Fields(strings.ReplaceAll(r, ",", " "))
 	}
 	if f := os.Getenv("ISSUERS"); f != "" { // upstream platforms for RFC 8693 token exchange
 		if err := au.LoadIssuers(f); err != nil {
@@ -244,13 +249,27 @@ func runExecutor(ctx context.Context) error {
 	}
 	var send engine.Sender = bank.Client{URL: env("BANK_URL", "http://127.0.0.1:8089"), HTTP: h, Key: k}
 	timeout := 5 * time.Second
+	var connect *bank.Connect
 	if f := os.Getenv("STRIPE_KEY_FILE"); f != "" { // payments go to Stripe's test mode; email stays simulated
 		s, err := bank.LoadStripe(f)
 		if err != nil {
 			return err
 		}
 		send, timeout = bank.Route{Bank: s, Other: send}, 20*time.Second // a real API over the internet
-		slog.Info("payments go to Stripe test mode")
+		if cf := os.Getenv("STRIPE_CONNECT_FILE"); cf != "" {            // supplier payouts: transfers to connected accounts
+			b, err := os.ReadFile(cf)
+			if err != nil {
+				return err
+			}
+			connect = &bank.Connect{Stripe: s}
+			if err := json.Unmarshal(b, &connect.Accounts); err != nil {
+				return errors.New("STRIPE_CONNECT_FILE must map trusted accounts to connected account ids")
+			}
+			send = bank.Route{Bank: connect, Other: send.(bank.Route).Other}
+			slog.Info("payments go to suppliers through Stripe Connect (test mode)", "payees", len(connect.Accounts))
+		} else {
+			slog.Info("payments go to Stripe test mode")
+		}
 	}
 	e := &engine.Executor{Store: st, Policy: pc, Runner: fast, Sender: send, SendTimeout: timeout, Workers: 16}
 	go func() {
@@ -267,6 +286,40 @@ func runExecutor(ctx context.Context) error {
 	health := http.NewServeMux()
 	health.Handle("GET /metrics", metrics.Handler()) // counts only, no values
 	health.HandleFunc("GET /readyz", ready(st))
+	if connect != nil {
+		go func() { // once a day, the day before: what Stripe moved against what was settled
+			for ctx.Err() == nil {
+				if err := e.ReconcileDay(ctx, connect.Moved, time.Now().UTC().Add(-24*time.Hour)); err != nil && ctx.Err() == nil {
+					slog.Warn("daily reconciliation", "err", err)
+				}
+				select {
+				case <-ctx.Done():
+				case <-time.After(24 * time.Hour):
+				}
+			}
+		}()
+	}
+	if f := os.Getenv("STRIPE_WEBHOOK_SECRET_FILE"); f != "" { // Stripe's events, verified and recorded once
+		b, err := os.ReadFile(f)
+		if err != nil {
+			return err
+		}
+		secret := strings.TrimSpace(string(b))
+		health.HandleFunc("POST /webhooks/stripe", func(w http.ResponseWriter, r *http.Request) {
+			body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+			ev, verr := bank.VerifyWebhook(body, r.Header.Get("Stripe-Signature"), secret, time.Now(), 5*time.Minute)
+			if err != nil || verr != nil {
+				http.Error(w, "bad signature", http.StatusBadRequest)
+				return
+			}
+			rev, _ := bank.ReversedAction(ev)
+			if _, err := e.ProviderEvent(r.Context(), ev.ID, ev.Type, rev); err != nil {
+				http.Error(w, "try again", http.StatusServiceUnavailable) // Stripe retries for three days
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+		})
+	}
 	health.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "ok") })
 	go listen(ctx, env("ADDR", "127.0.0.1:8092"), health)
 	queue.Work(ctx, rd, e, 16, 2*time.Second)

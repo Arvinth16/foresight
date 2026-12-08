@@ -1,0 +1,8 @@
+# Hot-account benchmark: 2,000 holds and settles of £1 against ONE fund and the same two daily limits,
+# 16 workers, the same checks for both backends (tests/funds). MacBook, local; Ollama model runs were
+# using the machine at the same time, so treat the numbers as a ratio, not a capacity.
+# MongoDB: single-node replica set (test container), snapshot/majority transactions.
+# TigerBeetle 0.18.0: one replica, --development, linked pending transfers, post on settle.
+# go test -tags tigerbeetle -run 'HotAccount' -v ./tests/funds   (three runs)
+mongodb:     158/s, 162/s, 132/s   0 failed, balance exact each run
+tigerbeetle: 236/s, 236/s, 245/s   0 failed, balance exact each run

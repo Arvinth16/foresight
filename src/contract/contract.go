@@ -59,7 +59,10 @@ type Contract struct {
 	ExpiresAt int64            `json:"expires_at" bson:"expires_at"`
 	// Parent is set on a delegated mandate. It is then signed by the parent's agent, not a principal.
 	Parent string `json:"parent,omitempty" bson:"parent,omitempty"`
-	Sig    string `json:"sig,omitempty" bson:"sig,omitempty"`
+	// AP2 is set when the mandate came from an AP2 open Payment Mandate (an SD-JWT signed by the
+	// principal): the contract is derived from it (src/ap2) and checked by deriving it again, not by Sig.
+	AP2 string `json:"ap2,omitempty" bson:"ap2,omitempty"`
+	Sig string `json:"sig,omitempty" bson:"sig,omitempty"`
 }
 
 // Body is what the principal signs.

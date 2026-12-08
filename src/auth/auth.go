@@ -50,6 +50,9 @@ type Auth struct {
 	Issuers map[string]*Issuer
 	Priv    ed25519.PrivateKey
 	TTL     time.Duration
+	// Resources are the other services a client may ask a token for (RFC 8707 "resource"), such as the
+	// MCP server's URL. Such a token names only that resource as its audience, so it is refused here.
+	Resources []string
 }
 
 const issuer, audience = "foresight", "foresight-api"
@@ -106,12 +109,25 @@ func (a *Auth) LoadIssuers(file string) error {
 
 func Hash(secret string) string { h := sha256.Sum256([]byte(secret)); return hex.EncodeToString(h[:]) }
 
-func (a *Auth) Issue(id, secret string) (string, error) {
+func (a *Auth) Issue(id, secret string) (string, error) { return a.IssueFor(id, secret, "") }
+
+// ErrResource means the client asked for a token for a resource this server does not issue for.
+var ErrResource = errors.New("invalid_target")
+
+// IssueFor issues a token whose audience is resource (RFC 8707), or this API when resource is "".
+func (a *Auth) IssueFor(id, secret, resource string) (string, error) {
 	c, ok := a.client(id, secret)
 	if !ok {
 		return "", errors.New("invalid client")
 	}
-	return a.sign(id, c.Scopes, nil, time.Now().Add(a.TTL))
+	aud := audience
+	if resource != "" {
+		if !slices.Contains(a.Resources, resource) {
+			return "", ErrResource
+		}
+		aud = resource
+	}
+	return a.signFor(id, c.Scopes, nil, time.Now().Add(a.TTL), aud)
 }
 
 func (a *Auth) client(id, secret string) (Client, bool) {
@@ -120,11 +136,15 @@ func (a *Auth) client(id, secret string) (Client, bool) {
 }
 
 func (a *Auth) sign(sub string, scopes []string, act *Actor, exp time.Time) (string, error) {
+	return a.signFor(sub, scopes, act, exp, audience)
+}
+
+func (a *Auth) signFor(sub string, scopes []string, act *Actor, exp time.Time, aud string) (string, error) {
 	j := make([]byte, 12)
 	rand.Read(j)
 	now := time.Now()
 	return jwt.NewWithClaims(jwt.SigningMethodEdDSA, Claims{strings.Join(scopes, " "), act, jwt.RegisteredClaims{
-		Issuer: issuer, Audience: jwt.ClaimStrings{audience}, Subject: sub, ID: hex.EncodeToString(j),
+		Issuer: issuer, Audience: jwt.ClaimStrings{aud}, Subject: sub, ID: hex.EncodeToString(j),
 		IssuedAt: jwt.NewNumericDate(now), ExpiresAt: jwt.NewNumericDate(exp)}}).SignedString(a.Priv)
 }
 
@@ -190,4 +210,13 @@ func (a *Auth) Check(r *http.Request, scope string) (string, int) {
 		return "", http.StatusForbidden
 	}
 	return c.Subject, 0
+}
+
+// Verify checks a token another service received: signed by this issuer's key, unexpired, and issued for
+// exactly that service (its audience). It returns the client the token was issued to.
+func Verify(pub ed25519.PublicKey, token, resource string) (Claims, error) {
+	var c Claims
+	_, err := jwt.ParseWithClaims(token, &c, func(*jwt.Token) (any, error) { return pub, nil },
+		jwt.WithValidMethods([]string{"EdDSA"}), jwt.WithIssuer(issuer), jwt.WithAudience(resource), jwt.WithExpirationRequired())
+	return c, err
 }

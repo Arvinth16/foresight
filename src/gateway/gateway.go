@@ -10,7 +10,6 @@ import (
 	"foresight/src/telemetry"
 	"go.opentelemetry.io/otel/attribute"
 	"io"
-	"net"
 	"net/http"
 	"time"
 
@@ -83,6 +82,7 @@ func (g *Gateway) Handler() http.Handler {
 		})
 	}
 	on("POST /v1/contracts", "contract:write", g.putContract)
+	on("POST /v1/contracts/ap2", "contract:write", g.putAP2) // an AP2 open Payment Mandate as a Foresight mandate
 	on("POST /v1/delegations", "action:propose", func(_ http.ResponseWriter, r *http.Request, sub string) (any, error) {
 		var c contract.Contract
 		if err := read(r, &c); err != nil {
@@ -121,6 +121,7 @@ func (g *Gateway) Handler() http.Handler {
 	on("GET /v1/actions/{id}", "read", func(_ http.ResponseWriter, r *http.Request, _ string) (any, error) {
 		return g.Engine.Action(r.Context(), r.PathValue("id"))
 	})
+	on("GET /v1/proposals/{id}", "action:propose", g.proposal) // an agent sees only its own, and only phase and reason
 	on("GET /v1/incidents", "read", func(_ http.ResponseWriter, r *http.Request, _ string) (any, error) {
 		return g.Engine.Incidents(r.Context())
 	})
@@ -190,36 +191,6 @@ func read(r *http.Request, v any) error {
 		return bad{errors.New("invalid request body")}
 	}
 	return nil
-}
-
-func (g *Gateway) token(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, 4096)
-	id, sec, basic := r.BasicAuth()
-	grant := r.FormValue("grant_type")
-	if !basic || (grant != "client_credentials" && grant != exchangeGrant) {
-		reply(w, 400, map[string]string{"error": "invalid_request"})
-		return
-	}
-	host, _, _ := net.SplitHostPort(r.RemoteAddr)
-	if len(id) > 64 {
-		id = id[:64]
-	}
-	for _, k := range []string{"token-id:" + id, "token-ip:" + host} {
-		if err := g.allow(r.Context(), k, g.TokenLimit); err != nil {
-			fail(w, err)
-			return
-		}
-	}
-	if grant == exchangeGrant {
-		g.exchange(w, r, id, sec)
-		return
-	}
-	t, err := g.Auth.Issue(id, sec)
-	if err != nil {
-		reply(w, 401, map[string]string{"error": "invalid_client"})
-		return
-	}
-	reply(w, 200, map[string]any{"access_token": t, "token_type": "Bearer", "expires_in": int(g.Auth.TTL.Seconds())})
 }
 
 const exchangeGrant = "urn:ietf:params:oauth:grant-type:token-exchange"

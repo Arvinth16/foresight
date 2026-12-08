@@ -32,6 +32,7 @@ services (each has its own credentials):
   mcp        serve the agent's Foresight tools over MCP (stdio), signing each proposal
   ledger-init  create the ledger schema and its insert-only service role (run once per deploy)
   bank       simulated provider
+  alertlog   receives Alertmanager's notifications and logs them (when no pager is configured)
   rehearse   run one rehearsal from $REHEARSAL (strict sandbox)
   init-db    create indexes (owner account)
 offline:
@@ -107,6 +108,8 @@ func run(ctx context.Context, cmd string, args []string) error {
 		return runSealer(ctx)
 	case "bank":
 		return runBank(ctx)
+	case "alertlog":
+		return runAlertLog(ctx)
 	case "init-db":
 		st, err := store(ctx)
 		if err != nil {

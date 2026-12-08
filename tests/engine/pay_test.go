@@ -33,8 +33,8 @@ func TestHappyPath(t *testing.T) {
 	r.Propose(a.Action, engine.Denied)
 	p, err := r.In.Record(ctx, "payees/acme")
 	r.Ok(err)
-	if p.Readers != 0 || p.Lock != "" {
-		t.Fatal("payee left locked")
+	if p.Lock != "" || p.V != 1 {
+		t.Fatalf("payee locked or written by a payment that only reads it: lock %q v %d", p.Lock, p.V)
 	}
 }
 
@@ -236,23 +236,68 @@ func TestTyposCanBeCorrected(t *testing.T) {
 	r.Propose(in, engine.Ready)
 }
 
-func TestReadersAreProtected(t *testing.T) {
+// A payment only reads its payee, so payments to one payee never wait on each other and an
+// administrator's change is never blocked; instead nothing is sent to details that changed after the
+// payment was ruled on. Before any attempt the money comes back; after one, people check the bank.
+func TestPayeeChangeBeforeTheFirstSend(t *testing.T) {
 	r := rig.New(t)
 	a := r.Propose(r.Invoice("i1"), engine.Ready)
-	r.Ex.Crash = func(p string) bool { return p == "after-intent" }
-	r.Ex.Dispatch(ctx, a.ID)
-	r.Funds(99000, 1000)
-	if err := r.Record("payees/acme", map[string]string{"account": "X"}); !errors.Is(err, engine.ErrConflict) {
-		t.Fatalf("payee changed mid-payment: %v", err)
+	r.Ex.Crash = func(p string) bool {
+		if p == "after-intent" { // reserved, nothing sent yet: the administrator changes the payee now
+			r.Ok(r.Record("payees/acme", map[string]string{"account": "GB77NEW"}))
+		}
+		return false
 	}
-	b := r.Propose(r.Invoice("i2"), engine.Ready) // same payee, must not wait
+	r.Ex.Dispatch(ctx, a.ID)
 	r.Ex.Crash = nil
-	r.Ok(r.Ex.Dispatch(ctx, b.ID))
-	r.Phase(b.ID, engine.Settled)
+	if r.Bank.Count() != 0 {
+		t.Fatal("sent to the payee's old details")
+	}
+	r.Phase(a.ID, engine.Aborted)
+	r.Funds(100000, 0)
+}
+
+func TestPayeeChangeAfterAnAttempt(t *testing.T) {
+	r := rig.New(t)
+	a := r.Propose(r.Invoice("i1"), engine.Ready)
+	r.Ex.Crash = func(p string) bool { return p == "after-intent" } // the worker stops; a retry will follow
+	r.Ex.Dispatch(ctx, a.ID)
+	r.Ex.Crash = nil
+	r.Ok(r.Record("payees/acme", map[string]string{"account": "GB77NEW"})) // not blocked by the payment
 	time.Sleep(500 * time.Millisecond)
 	r.Ok(r.Ex.Sweep(ctx))
-	r.Phase(a.ID, engine.Settled)
-	r.Ok(r.Record("payees/acme", map[string]string{"account": "X"}))
+	if r.Bank.Count() != 0 {
+		t.Fatal("a retry went to the payee's old details")
+	}
+	r.Phase(a.ID, engine.Unknown) // people look at the bank; the money stays held
+	r.Funds(99000, 1000)
+}
+
+// Many payments to one payee run side by side and leave the payee's record untouched.
+func TestPaymentsToOnePayeeDoNotWriteIt(t *testing.T) {
+	r := rig.New(t)
+	var ids []string
+	for i := 0; i < 6; i++ {
+		ids = append(ids, r.Propose(r.Invoice(fmt.Sprintf("p%d", i)), engine.Ready).ID)
+	}
+	var wg sync.WaitGroup
+	for _, id := range ids {
+		wg.Add(1)
+		go func() { defer wg.Done(); r.Ex.Dispatch(ctx, id) }()
+	}
+	wg.Wait()
+	for i := 0; i < 20 && r.Bank.Count() < 6; i++ {
+		time.Sleep(200 * time.Millisecond)
+		r.Ex.Sweep(ctx)
+	}
+	for _, id := range ids {
+		r.Phase(id, engine.Settled)
+	}
+	p, err := r.In.Record(ctx, "payees/acme")
+	r.Ok(err)
+	if p.V != 1 || p.Lock != "" {
+		t.Fatalf("payee record written by payments: v %d lock %q", p.V, p.Lock)
+	}
 }
 
 func TestProviderFaults(t *testing.T) {

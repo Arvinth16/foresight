@@ -11,6 +11,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"foresight/src/ap2"
+	"github.com/golang-jwt/jwt/v5"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -274,4 +276,37 @@ func (r *Rig) Record(id string, data map[string]string) error {
 		return err
 	}
 	return r.Ex.ApplyRecord(Ctx, p.ID)
+}
+
+// AP2 has a person sign an AP2 v0.2 open Payment Mandate (SD-JWT, ES256) for at most max pence to payee,
+// bound to the agent "bot", and lists both keys in the registry. It returns the mandate as sent.
+func (r *Rig) AP2(max int64, payee string) string {
+	r.T.Helper()
+	person, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	agent, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	jwk := func(k *ecdsa.PrivateKey) registry.JWK {
+		b, _ := k.PublicKey.Bytes()
+		return registry.JWK{Kty: "EC", Crv: "P-256", X: b64(b[1:33]), Y: b64(b[33:])}
+	}
+	tp, err := ap2.Thumbprint(jwk(agent))
+	r.Ok(err)
+	r.Reg.AP2Issuers = map[string]registry.JWK{"treasury": jwk(person)}
+	r.Reg.AP2Agents = map[string][]string{"bot": {tp}}
+	disclose := func(v ...any) (string, string) {
+		salt := make([]byte, 16)
+		rand.Read(salt)
+		bs, _ := json.Marshal(append([]any{b64(salt)}, v...))
+		d := b64(bs)
+		h := sha256.Sum256([]byte(d))
+		return d, b64(h[:])
+	}
+	pd, ph := disclose(map[string]any{"id": payee, "name": payee})
+	now := time.Now().Unix()
+	md, mh := disclose(map[string]any{"vct": ap2.OpenPayment, "cnf": map[string]any{"jwk": jwk(agent)}, "iat": now, "exp": now + 3600,
+		"constraints": []any{map[string]any{"type": "payment.amount_range", "currency": "GBP", "max": max},
+			map[string]any{"type": "payment.allowed_payees", "allowed": []any{map[string]any{"...": ph}}}}})
+	tok := jwt.NewWithClaims(jwt.SigningMethodES256, jwt.MapClaims{"delegate_payload": []any{map[string]any{"...": mh}}, "_sd_alg": "sha-256"})
+	s, err := tok.SignedString(person)
+	r.Ok(err)
+	return s + "~" + md + "~" + pd + "~"
 }

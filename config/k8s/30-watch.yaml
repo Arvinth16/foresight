@@ -20,14 +20,16 @@ data:
   prometheus.yml: |
     global: {scrape_interval: 5s, evaluation_interval: 15s}
     rule_files: [/c/alerts.yml]
+    alerting: {alertmanagers: [{static_configs: [{targets: ["alertmanager:9093"]}]}]}
     scrape_configs:
       - {job_name: gateway, dns_sd_configs: [{names: [gateway-pods.foresight-gateway.svc.cluster.local], type: A, port: 8088, refresh_interval: 5s}]}
       - {job_name: policy, scheme: https, tls_config: {ca_file: /ca/ca.crt, server_name: policy.foresight-policy}, dns_sd_configs: [{names: [policy-pods.foresight-policy.svc.cluster.local], type: A, port: 8091, refresh_interval: 5s}]}
       - {job_name: executor, dns_sd_configs: [{names: [executor-pods.foresight-executor.svc.cluster.local], type: A, port: 8092, refresh_interval: 5s}]}
       - {job_name: relay, dns_sd_configs: [{names: [relay-pods.foresight-ledger.svc.cluster.local], type: A, port: 8094, refresh_interval: 5s}]}
       - {job_name: ledger, dns_sd_configs: [{names: [ledger-pods.foresight-ledger.svc.cluster.local], type: A, port: 8094, refresh_interval: 5s}]}
-  # Each alert names its section in docs/runbook.md. No Alertmanager receiver is configured here: alerts
-  # show on Prometheus's Alerts page until one (email, Slack, a pager) is added.
+      - {job_name: alertlog, static_configs: [{targets: ["alertlog:9095"]}]}
+  # Each alert names its section in docs/runbook.md. Alertmanager sends every alert to alertlog, which logs
+  # it; replace that receiver in alertmanager.yml with email, Slack or a pager to reach a person.
   alerts.yml: |
     groups:
       - name: foresight
@@ -66,6 +68,20 @@ data:
             for: 2m
             labels: {severity: page}
             annotations: {summary: "{{ $labels.job }} at {{ $labels.instance }} is not answering", runbook: "docs/runbook.md#service-down"}
+          - alert: SlowRulings
+            expr: histogram_quantile(0.95, sum(rate(foresight_rule_seconds_bucket[5m])) by (le)) > 1
+            for: 5m
+            labels: {severity: ticket}
+            annotations: {summary: "95% of policy rulings take over a second; past 5 s the executor gives up and proposals are refused", runbook: "docs/runbook.md#slow-rulings"}
+          - alert: Watchdog
+            expr: vector(1)
+            labels: {severity: none}
+            annotations: {summary: "Always firing: proves alerts flow from Prometheus through Alertmanager to the receiver", runbook: "docs/runbook.md#alert-pipeline-silent"}
+          - alert: AlertPipelineSilent
+            expr: time() - max(foresight_alertlog_watchdog_seconds) > 600 or absent(foresight_alertlog_watchdog_seconds)
+            for: 5m
+            labels: {severity: page}
+            annotations: {summary: "The receiver has not heard the Watchdog for 10 minutes: alerts may not be reaching anyone", runbook: "docs/runbook.md#alert-pipeline-silent"}
           - alert: ApprovalsWaiting
             expr: max(foresight_held_actions) > 0
             for: 1h
@@ -130,3 +146,73 @@ apiVersion: v1
 kind: Service
 metadata: {name: grafana, namespace: foresight-watch}
 spec: {selector: {app: grafana}, ports: [{port: 3000}]}
+---
+# Alertmanager groups alerts and sends them on. Every route ends at alertlog (src/cmd/foresight/alertlog.go).
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: alertmanager, namespace: foresight-watch}
+data:
+  alertmanager.yml: |
+    route:
+      receiver: log
+      group_by: [alertname]
+      group_wait: 10s
+      group_interval: 1m
+      repeat_interval: 4h
+      routes:
+        - {matchers: [alertname = "Watchdog"], receiver: log, repeat_interval: 2m}
+    receivers:
+      - name: log
+        webhook_configs: [{url: "http://alertlog:9095/alerts", send_resolved: true}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: alertmanager, namespace: foresight-watch}
+spec:
+  selector: {matchLabels: {app: alertmanager}}
+  template:
+    metadata: {labels: {app: alertmanager}}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 65534, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: am
+          image: "prom/alertmanager:latest"
+          imagePullPolicy: Never
+          args: ["--config.file=/c/alertmanager.yml", "--storage.path=/d", "--cluster.listen-address="]
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          resources: {requests: {memory: 32Mi, cpu: 10m}, limits: {memory: 128Mi, cpu: 200m}}
+          readinessProbe: {httpGet: {path: /-/ready, port: 9093}, periodSeconds: 10}
+          volumeMounts: [{name: c, mountPath: /c}, {name: d, mountPath: /d}]
+      volumes: [{name: c, configMap: {name: alertmanager}}, {name: d, emptyDir: {}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: alertmanager, namespace: foresight-watch}
+spec: {selector: {app: alertmanager}, ports: [{port: 9093}]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: alertlog, namespace: foresight-watch}
+spec:
+  selector: {matchLabels: {app: alertlog}}
+  template:
+    metadata: {labels: {app: alertlog}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {runAsNonRoot: true, runAsUser: 65532, runAsGroup: 65532, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: alertlog
+          image: foresight:dev
+          imagePullPolicy: Never
+          args: [alertlog]
+          env: [{name: ADDR, value: ":9095"}]
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          resources: {requests: {memory: 16Mi, cpu: 10m}, limits: {memory: 64Mi, cpu: 100m}}
+          readinessProbe: {httpGet: {path: /, port: 9095}, periodSeconds: 10}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: alertlog, namespace: foresight-watch}
+spec: {selector: {app: alertlog}, ports: [{port: 9095}]}

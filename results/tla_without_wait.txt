@@ -1,5 +1,5 @@
 TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
-Running breadth-first search Model-Checking with fp 37 and seed -8547339797496806617 with 15 workers on 15 cores with 5461MB heap and 64MB offheap memory [pid: 45653] (Mac OS X 27.2.1 aarch64, Oracle Corporation 20.0.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Running breadth-first search Model-Checking with fp 107 and seed -7275283747971680665 with 15 workers on 15 cores with 5461MB heap and 64MB offheap memory [pid: 70577] (Mac OS X 27.2.1 aarch64, Oracle Corporation 20.0.1 x86_64, MSBDiskFPSet, DiskStateQueue).
 Parsing file /Users/arvinth/Desktop/Ideas/foresight/tla/MC.tla
 Parsing file /Users/arvinth/Desktop/Ideas/foresight/tla/Commit.tla
 Parsing file /private/var/folders/90/f15d5yg91s942816vh2hnty00000gn/T/Naturals.tla
@@ -10,15 +10,15 @@ Semantic processing of module Sequences
 Semantic processing of module FiniteSets
 Semantic processing of module Commit
 Semantic processing of module MC
-Starting... (2026-12-06 22:56:55)
+Starting... (2026-12-07 21:48:21)
 Computing initial states...
-Finished computing initial states: 1 distinct state generated at 2026-12-06 22:56:55.
+Finished computing initial states: 1 distinct state generated at 2026-12-07 21:48:21.
 Error: Invariant NoPaymentWithoutEscrow is violated.
 Error: The behavior up to this point is:
 State 1: <Initial predicate>
 /\ phase = [a1 |-> "ready", a2 |-> "ready", a3 |-> "ready"]
+/\ rseen = [a1 |-> 0, a2 |-> 0, a3 |-> 0]
 /\ attempts = [a1 |-> 0, a2 |-> 0, a3 |-> 0]
-/\ readers = [r1 |-> 0, r2 |-> 0]
 /\ now = 0
 /\ bank = [a1 |-> FALSE, a2 |-> FALSE, a3 |-> FALSE]
 /\ lock = [r1 |-> "none", r2 |-> "none"]
@@ -33,123 +33,141 @@ State 1: <Initial predicate>
 /\ seen = [a1 |-> 0, a2 |-> 0, a3 |-> 0]
 /\ puts = [r1 |-> 0, r2 |-> 0]
 
-State 2: <Reserve line 51, col 3 to line 63, col 100 of module Commit>
-/\ phase = [a1 |-> "sending", a2 |-> "ready", a3 |-> "ready"]
-/\ attempts = [a1 |-> 1, a2 |-> 0, a3 |-> 0]
-/\ readers = [r1 |-> 0, r2 |-> 0]
-/\ now = 0
-/\ bank = [a1 |-> FALSE, a2 |-> FALSE, a3 |-> FALSE]
-/\ lock = [r1 |-> "a1", r2 |-> "none"]
-/\ net = {}
-/\ lease = [a1 |-> 1, a2 |-> 0, a3 |-> 0]
-/\ ver = [r1 |-> 0, r2 |-> 0]
-/\ replies = {}
-/\ sent = [a1 |-> FALSE, a2 |-> FALSE, a3 |-> FALSE]
-/\ paid = [f1 |-> 0, f2 |-> 0]
-/\ held = [f1 |-> 1, f2 |-> 0]
-/\ avail = [f1 |-> 0, f2 |-> 1]
-/\ seen = [a1 |-> 0, a2 |-> 0, a3 |-> 0]
-/\ puts = [r1 |-> 0, r2 |-> 0]
-
-State 3: <Tick line 154, col 9 to line 154, col 130 of module Commit>
-/\ phase = [a1 |-> "sending", a2 |-> "ready", a3 |-> "ready"]
-/\ attempts = [a1 |-> 1, a2 |-> 0, a3 |-> 0]
-/\ readers = [r1 |-> 0, r2 |-> 0]
+State 2: <Tick line 177, col 9 to line 177, col 130 of module Commit>
+/\ phase = [a1 |-> "ready", a2 |-> "ready", a3 |-> "ready"]
+/\ rseen = [a1 |-> 0, a2 |-> 0, a3 |-> 0]
+/\ attempts = [a1 |-> 0, a2 |-> 0, a3 |-> 0]
 /\ now = 1
-/\ bank = [a1 |-> FALSE, a2 |-> FALSE, a3 |-> FALSE]
-/\ lock = [r1 |-> "a1", r2 |-> "none"]
-/\ net = {}
-/\ lease = [a1 |-> 1, a2 |-> 0, a3 |-> 0]
-/\ ver = [r1 |-> 0, r2 |-> 0]
-/\ replies = {}
-/\ sent = [a1 |-> FALSE, a2 |-> FALSE, a3 |-> FALSE]
-/\ paid = [f1 |-> 0, f2 |-> 0]
-/\ held = [f1 |-> 1, f2 |-> 0]
-/\ avail = [f1 |-> 0, f2 |-> 1]
-/\ seen = [a1 |-> 0, a2 |-> 0, a3 |-> 0]
-/\ puts = [r1 |-> 0, r2 |-> 0]
-
-State 4: <Sweep line 122, col 3 to line 129, col 100 of module Commit>
-/\ phase = [a1 |-> "sending", a2 |-> "ready", a3 |-> "ready"]
-/\ attempts = [a1 |-> 2, a2 |-> 0, a3 |-> 0]
-/\ readers = [r1 |-> 0, r2 |-> 0]
-/\ now = 1
-/\ bank = [a1 |-> FALSE, a2 |-> FALSE, a3 |-> FALSE]
-/\ lock = [r1 |-> "a1", r2 |-> "none"]
-/\ net = {}
-/\ lease = [a1 |-> 2, a2 |-> 0, a3 |-> 0]
-/\ ver = [r1 |-> 0, r2 |-> 0]
-/\ replies = {}
-/\ sent = [a1 |-> FALSE, a2 |-> FALSE, a3 |-> FALSE]
-/\ paid = [f1 |-> 0, f2 |-> 0]
-/\ held = [f1 |-> 1, f2 |-> 0]
-/\ avail = [f1 |-> 0, f2 |-> 1]
-/\ seen = [a1 |-> 0, a2 |-> 0, a3 |-> 0]
-/\ puts = [r1 |-> 0, r2 |-> 0]
-
-State 5: <Send line 67, col 3 to line 70, col 86 of module Commit>
-/\ phase = [a1 |-> "sending", a2 |-> "ready", a3 |-> "ready"]
-/\ attempts = [a1 |-> 2, a2 |-> 0, a3 |-> 0]
-/\ readers = [r1 |-> 0, r2 |-> 0]
-/\ now = 1
-/\ bank = [a1 |-> FALSE, a2 |-> FALSE, a3 |-> FALSE]
-/\ lock = [r1 |-> "a1", r2 |-> "none"]
-/\ net = {[act |-> "a1", at |-> 1]}
-/\ lease = [a1 |-> 2, a2 |-> 0, a3 |-> 0]
-/\ ver = [r1 |-> 0, r2 |-> 0]
-/\ replies = {}
-/\ sent = [a1 |-> TRUE, a2 |-> FALSE, a3 |-> FALSE]
-/\ paid = [f1 |-> 0, f2 |-> 0]
-/\ held = [f1 |-> 1, f2 |-> 0]
-/\ avail = [f1 |-> 0, f2 |-> 1]
-/\ seen = [a1 |-> 0, a2 |-> 0, a3 |-> 0]
-/\ puts = [r1 |-> 0, r2 |-> 0]
-
-State 6: <Tick line 154, col 9 to line 154, col 130 of module Commit>
-/\ phase = [a1 |-> "sending", a2 |-> "ready", a3 |-> "ready"]
-/\ attempts = [a1 |-> 2, a2 |-> 0, a3 |-> 0]
-/\ readers = [r1 |-> 0, r2 |-> 0]
-/\ now = 2
-/\ bank = [a1 |-> FALSE, a2 |-> FALSE, a3 |-> FALSE]
-/\ lock = [r1 |-> "a1", r2 |-> "none"]
-/\ net = {[act |-> "a1", at |-> 1]}
-/\ lease = [a1 |-> 2, a2 |-> 0, a3 |-> 0]
-/\ ver = [r1 |-> 0, r2 |-> 0]
-/\ replies = {}
-/\ sent = [a1 |-> TRUE, a2 |-> FALSE, a3 |-> FALSE]
-/\ paid = [f1 |-> 0, f2 |-> 0]
-/\ held = [f1 |-> 1, f2 |-> 0]
-/\ avail = [f1 |-> 0, f2 |-> 1]
-/\ seen = [a1 |-> 0, a2 |-> 0, a3 |-> 0]
-/\ puts = [r1 |-> 0, r2 |-> 0]
-
-State 7: <Sweep line 122, col 3 to line 129, col 100 of module Commit>
-/\ phase = [a1 |-> "unknown", a2 |-> "ready", a3 |-> "ready"]
-/\ attempts = [a1 |-> 2, a2 |-> 0, a3 |-> 0]
-/\ readers = [r1 |-> 0, r2 |-> 0]
-/\ now = 2
-/\ bank = [a1 |-> FALSE, a2 |-> FALSE, a3 |-> FALSE]
-/\ lock = [r1 |-> "a1", r2 |-> "none"]
-/\ net = {[act |-> "a1", at |-> 1]}
-/\ lease = [a1 |-> 2, a2 |-> 0, a3 |-> 0]
-/\ ver = [r1 |-> 0, r2 |-> 0]
-/\ replies = {}
-/\ sent = [a1 |-> TRUE, a2 |-> FALSE, a3 |-> FALSE]
-/\ paid = [f1 |-> 0, f2 |-> 0]
-/\ held = [f1 |-> 1, f2 |-> 0]
-/\ avail = [f1 |-> 0, f2 |-> 1]
-/\ seen = [a1 |-> 0, a2 |-> 0, a3 |-> 0]
-/\ puts = [r1 |-> 0, r2 |-> 0]
-
-State 8: <Resolve line 135, col 3 to line 146, col 65 of module Commit>
-/\ phase = [a1 |-> "aborted", a2 |-> "ready", a3 |-> "ready"]
-/\ attempts = [a1 |-> 2, a2 |-> 0, a3 |-> 0]
-/\ readers = [r1 |-> 0, r2 |-> 0]
-/\ now = 2
 /\ bank = [a1 |-> FALSE, a2 |-> FALSE, a3 |-> FALSE]
 /\ lock = [r1 |-> "none", r2 |-> "none"]
-/\ net = {[act |-> "a1", at |-> 1]}
+/\ net = {}
+/\ lease = [a1 |-> 0, a2 |-> 0, a3 |-> 0]
+/\ ver = [r1 |-> 0, r2 |-> 0]
+/\ replies = {}
+/\ sent = [a1 |-> FALSE, a2 |-> FALSE, a3 |-> FALSE]
+/\ paid = [f1 |-> 0, f2 |-> 0]
+/\ held = [f1 |-> 0, f2 |-> 0]
+/\ avail = [f1 |-> 1, f2 |-> 1]
+/\ seen = [a1 |-> 0, a2 |-> 0, a3 |-> 0]
+/\ puts = [r1 |-> 0, r2 |-> 0]
+
+State 3: <Reserve line 60, col 3 to line 72, col 100 of module Commit>
+/\ phase = [a1 |-> "sending", a2 |-> "ready", a3 |-> "ready"]
+/\ rseen = [a1 |-> 0, a2 |-> 0, a3 |-> 0]
+/\ attempts = [a1 |-> 1, a2 |-> 0, a3 |-> 0]
+/\ now = 1
+/\ bank = [a1 |-> FALSE, a2 |-> FALSE, a3 |-> FALSE]
+/\ lock = [r1 |-> "a1", r2 |-> "none"]
+/\ net = {}
 /\ lease = [a1 |-> 2, a2 |-> 0, a3 |-> 0]
+/\ ver = [r1 |-> 0, r2 |-> 0]
+/\ replies = {}
+/\ sent = [a1 |-> FALSE, a2 |-> FALSE, a3 |-> FALSE]
+/\ paid = [f1 |-> 0, f2 |-> 0]
+/\ held = [f1 |-> 1, f2 |-> 0]
+/\ avail = [f1 |-> 0, f2 |-> 1]
+/\ seen = [a1 |-> 0, a2 |-> 0, a3 |-> 0]
+/\ puts = [r1 |-> 0, r2 |-> 0]
+
+State 4: <Tick line 177, col 9 to line 177, col 130 of module Commit>
+/\ phase = [a1 |-> "sending", a2 |-> "ready", a3 |-> "ready"]
+/\ rseen = [a1 |-> 0, a2 |-> 0, a3 |-> 0]
+/\ attempts = [a1 |-> 1, a2 |-> 0, a3 |-> 0]
+/\ now = 2
+/\ bank = [a1 |-> FALSE, a2 |-> FALSE, a3 |-> FALSE]
+/\ lock = [r1 |-> "a1", r2 |-> "none"]
+/\ net = {}
+/\ lease = [a1 |-> 2, a2 |-> 0, a3 |-> 0]
+/\ ver = [r1 |-> 0, r2 |-> 0]
+/\ replies = {}
+/\ sent = [a1 |-> FALSE, a2 |-> FALSE, a3 |-> FALSE]
+/\ paid = [f1 |-> 0, f2 |-> 0]
+/\ held = [f1 |-> 1, f2 |-> 0]
+/\ avail = [f1 |-> 0, f2 |-> 1]
+/\ seen = [a1 |-> 0, a2 |-> 0, a3 |-> 0]
+/\ puts = [r1 |-> 0, r2 |-> 0]
+
+State 5: <Sweep line 145, col 3 to line 152, col 100 of module Commit>
+/\ phase = [a1 |-> "sending", a2 |-> "ready", a3 |-> "ready"]
+/\ rseen = [a1 |-> 0, a2 |-> 0, a3 |-> 0]
+/\ attempts = [a1 |-> 2, a2 |-> 0, a3 |-> 0]
+/\ now = 2
+/\ bank = [a1 |-> FALSE, a2 |-> FALSE, a3 |-> FALSE]
+/\ lock = [r1 |-> "a1", r2 |-> "none"]
+/\ net = {}
+/\ lease = [a1 |-> 3, a2 |-> 0, a3 |-> 0]
+/\ ver = [r1 |-> 0, r2 |-> 0]
+/\ replies = {}
+/\ sent = [a1 |-> FALSE, a2 |-> FALSE, a3 |-> FALSE]
+/\ paid = [f1 |-> 0, f2 |-> 0]
+/\ held = [f1 |-> 1, f2 |-> 0]
+/\ avail = [f1 |-> 0, f2 |-> 1]
+/\ seen = [a1 |-> 0, a2 |-> 0, a3 |-> 0]
+/\ puts = [r1 |-> 0, r2 |-> 0]
+
+State 6: <Send line 77, col 3 to line 81, col 86 of module Commit>
+/\ phase = [a1 |-> "sending", a2 |-> "ready", a3 |-> "ready"]
+/\ rseen = [a1 |-> 0, a2 |-> 0, a3 |-> 0]
+/\ attempts = [a1 |-> 2, a2 |-> 0, a3 |-> 0]
+/\ now = 2
+/\ bank = [a1 |-> FALSE, a2 |-> FALSE, a3 |-> FALSE]
+/\ lock = [r1 |-> "a1", r2 |-> "none"]
+/\ net = {[act |-> "a1", at |-> 2, rv |-> 0]}
+/\ lease = [a1 |-> 3, a2 |-> 0, a3 |-> 0]
+/\ ver = [r1 |-> 0, r2 |-> 0]
+/\ replies = {}
+/\ sent = [a1 |-> TRUE, a2 |-> FALSE, a3 |-> FALSE]
+/\ paid = [f1 |-> 0, f2 |-> 0]
+/\ held = [f1 |-> 1, f2 |-> 0]
+/\ avail = [f1 |-> 0, f2 |-> 1]
+/\ seen = [a1 |-> 0, a2 |-> 0, a3 |-> 0]
+/\ puts = [r1 |-> 0, r2 |-> 0]
+
+State 7: <Tick line 177, col 9 to line 177, col 130 of module Commit>
+/\ phase = [a1 |-> "sending", a2 |-> "ready", a3 |-> "ready"]
+/\ rseen = [a1 |-> 0, a2 |-> 0, a3 |-> 0]
+/\ attempts = [a1 |-> 2, a2 |-> 0, a3 |-> 0]
+/\ now = 3
+/\ bank = [a1 |-> FALSE, a2 |-> FALSE, a3 |-> FALSE]
+/\ lock = [r1 |-> "a1", r2 |-> "none"]
+/\ net = {[act |-> "a1", at |-> 2, rv |-> 0]}
+/\ lease = [a1 |-> 3, a2 |-> 0, a3 |-> 0]
+/\ ver = [r1 |-> 0, r2 |-> 0]
+/\ replies = {}
+/\ sent = [a1 |-> TRUE, a2 |-> FALSE, a3 |-> FALSE]
+/\ paid = [f1 |-> 0, f2 |-> 0]
+/\ held = [f1 |-> 1, f2 |-> 0]
+/\ avail = [f1 |-> 0, f2 |-> 1]
+/\ seen = [a1 |-> 0, a2 |-> 0, a3 |-> 0]
+/\ puts = [r1 |-> 0, r2 |-> 0]
+
+State 8: <Sweep line 145, col 3 to line 152, col 100 of module Commit>
+/\ phase = [a1 |-> "unknown", a2 |-> "ready", a3 |-> "ready"]
+/\ rseen = [a1 |-> 0, a2 |-> 0, a3 |-> 0]
+/\ attempts = [a1 |-> 2, a2 |-> 0, a3 |-> 0]
+/\ now = 3
+/\ bank = [a1 |-> FALSE, a2 |-> FALSE, a3 |-> FALSE]
+/\ lock = [r1 |-> "a1", r2 |-> "none"]
+/\ net = {[act |-> "a1", at |-> 2, rv |-> 0]}
+/\ lease = [a1 |-> 3, a2 |-> 0, a3 |-> 0]
+/\ ver = [r1 |-> 0, r2 |-> 0]
+/\ replies = {}
+/\ sent = [a1 |-> TRUE, a2 |-> FALSE, a3 |-> FALSE]
+/\ paid = [f1 |-> 0, f2 |-> 0]
+/\ held = [f1 |-> 1, f2 |-> 0]
+/\ avail = [f1 |-> 0, f2 |-> 1]
+/\ seen = [a1 |-> 0, a2 |-> 0, a3 |-> 0]
+/\ puts = [r1 |-> 0, r2 |-> 0]
+
+State 9: <Resolve line 158, col 3 to line 169, col 65 of module Commit>
+/\ phase = [a1 |-> "aborted", a2 |-> "ready", a3 |-> "ready"]
+/\ rseen = [a1 |-> 0, a2 |-> 0, a3 |-> 0]
+/\ attempts = [a1 |-> 2, a2 |-> 0, a3 |-> 0]
+/\ now = 3
+/\ bank = [a1 |-> FALSE, a2 |-> FALSE, a3 |-> FALSE]
+/\ lock = [r1 |-> "none", r2 |-> "none"]
+/\ net = {[act |-> "a1", at |-> 2, rv |-> 0]}
+/\ lease = [a1 |-> 3, a2 |-> 0, a3 |-> 0]
 /\ ver = [r1 |-> 0, r2 |-> 0]
 /\ replies = {}
 /\ sent = [a1 |-> TRUE, a2 |-> FALSE, a3 |-> FALSE]
@@ -159,15 +177,15 @@ State 8: <Resolve line 135, col 3 to line 146, col 65 of module Commit>
 /\ seen = [a1 |-> 0, a2 |-> 0, a3 |-> 0]
 /\ puts = [r1 |-> 0, r2 |-> 0]
 
-State 9: <Next line 159, col 6 to line 159, col 54 of module Commit>
+State 10: <Next line 182, col 6 to line 182, col 54 of module Commit>
 /\ phase = [a1 |-> "aborted", a2 |-> "ready", a3 |-> "ready"]
+/\ rseen = [a1 |-> 0, a2 |-> 0, a3 |-> 0]
 /\ attempts = [a1 |-> 2, a2 |-> 0, a3 |-> 0]
-/\ readers = [r1 |-> 0, r2 |-> 0]
-/\ now = 2
+/\ now = 3
 /\ bank = [a1 |-> TRUE, a2 |-> FALSE, a3 |-> FALSE]
 /\ lock = [r1 |-> "none", r2 |-> "none"]
 /\ net = {}
-/\ lease = [a1 |-> 2, a2 |-> 0, a3 |-> 0]
+/\ lease = [a1 |-> 3, a2 |-> 0, a3 |-> 0]
 /\ ver = [r1 |-> 0, r2 |-> 0]
 /\ replies = {[act |-> "a1", ok |-> TRUE]}
 /\ sent = [a1 |-> TRUE, a2 |-> FALSE, a3 |-> FALSE]
@@ -177,7 +195,7 @@ State 9: <Next line 159, col 6 to line 159, col 54 of module Commit>
 /\ seen = [a1 |-> 0, a2 |-> 0, a3 |-> 0]
 /\ puts = [r1 |-> 0, r2 |-> 0]
 
-6412 states generated, 3413 distinct states found, 1827 states left on queue.
-The depth of the complete state graph search is 10.
-The average outdegree of the complete state graph is 2 (minimum is 0, the maximum 9 and the 95th percentile is 5).
-Finished in 00s at (2026-12-06 22:56:55)
+12027 states generated, 7110 distinct states found, 4337 states left on queue.
+The depth of the complete state graph search is 12.
+The average outdegree of the complete state graph is 3 (minimum is 0, the maximum 9 and the 95th percentile is 6).
+Finished in 00s at (2026-12-07 21:48:21)

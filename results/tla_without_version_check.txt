@@ -1,0 +1,93 @@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+Running breadth-first search Model-Checking with fp 116 and seed 2825998132375301955 with 15 workers on 15 cores with 5461MB heap and 64MB offheap memory [pid: 70582] (Mac OS X 27.2.1 aarch64, Oracle Corporation 20.0.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+Parsing file /Users/arvinth/Desktop/Ideas/foresight/tla/MC.tla
+Parsing file /Users/arvinth/Desktop/Ideas/foresight/tla/Commit.tla
+Parsing file /private/var/folders/90/f15d5yg91s942816vh2hnty00000gn/T/Naturals.tla
+Parsing file /private/var/folders/90/f15d5yg91s942816vh2hnty00000gn/T/FiniteSets.tla
+Parsing file /private/var/folders/90/f15d5yg91s942816vh2hnty00000gn/T/Sequences.tla
+Semantic processing of module Naturals
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module Commit
+Semantic processing of module MC
+Starting... (2026-12-07 21:48:22)
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-07 21:48:22.
+Error: Invariant NoOrderAfterChange is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ phase = [a1 |-> "ready", a2 |-> "ready", a3 |-> "ready"]
+/\ rseen = [a1 |-> 0, a2 |-> 0, a3 |-> 0]
+/\ attempts = [a1 |-> 0, a2 |-> 0, a3 |-> 0]
+/\ now = 0
+/\ bank = [a1 |-> FALSE, a2 |-> FALSE, a3 |-> FALSE]
+/\ lock = [r1 |-> "none", r2 |-> "none"]
+/\ net = {}
+/\ lease = [a1 |-> 0, a2 |-> 0, a3 |-> 0]
+/\ ver = [r1 |-> 0, r2 |-> 0]
+/\ replies = {}
+/\ sent = [a1 |-> FALSE, a2 |-> FALSE, a3 |-> FALSE]
+/\ paid = [f1 |-> 0, f2 |-> 0]
+/\ held = [f1 |-> 0, f2 |-> 0]
+/\ avail = [f1 |-> 1, f2 |-> 1]
+/\ seen = [a1 |-> 0, a2 |-> 0, a3 |-> 0]
+/\ puts = [r1 |-> 0, r2 |-> 0]
+
+State 2: <Reserve line 60, col 3 to line 72, col 100 of module Commit>
+/\ phase = [a1 |-> "ready", a2 |-> "ready", a3 |-> "sending"]
+/\ rseen = [a1 |-> 0, a2 |-> 0, a3 |-> 0]
+/\ attempts = [a1 |-> 0, a2 |-> 0, a3 |-> 1]
+/\ now = 0
+/\ bank = [a1 |-> FALSE, a2 |-> FALSE, a3 |-> FALSE]
+/\ lock = [r1 |-> "none", r2 |-> "a3"]
+/\ net = {}
+/\ lease = [a1 |-> 0, a2 |-> 0, a3 |-> 1]
+/\ ver = [r1 |-> 0, r2 |-> 0]
+/\ replies = {}
+/\ sent = [a1 |-> FALSE, a2 |-> FALSE, a3 |-> FALSE]
+/\ paid = [f1 |-> 0, f2 |-> 0]
+/\ held = [f1 |-> 0, f2 |-> 1]
+/\ avail = [f1 |-> 1, f2 |-> 0]
+/\ seen = [a1 |-> 0, a2 |-> 0, a3 |-> 0]
+/\ puts = [r1 |-> 0, r2 |-> 0]
+
+State 3: <AdminPut line 173, col 3 to line 175, col 110 of module Commit>
+/\ phase = [a1 |-> "ready", a2 |-> "ready", a3 |-> "sending"]
+/\ rseen = [a1 |-> 0, a2 |-> 0, a3 |-> 0]
+/\ attempts = [a1 |-> 0, a2 |-> 0, a3 |-> 1]
+/\ now = 0
+/\ bank = [a1 |-> FALSE, a2 |-> FALSE, a3 |-> FALSE]
+/\ lock = [r1 |-> "none", r2 |-> "a3"]
+/\ net = {}
+/\ lease = [a1 |-> 0, a2 |-> 0, a3 |-> 1]
+/\ ver = [r1 |-> 1, r2 |-> 0]
+/\ replies = {}
+/\ sent = [a1 |-> FALSE, a2 |-> FALSE, a3 |-> FALSE]
+/\ paid = [f1 |-> 0, f2 |-> 0]
+/\ held = [f1 |-> 0, f2 |-> 1]
+/\ avail = [f1 |-> 1, f2 |-> 0]
+/\ seen = [a1 |-> 0, a2 |-> 0, a3 |-> 0]
+/\ puts = [r1 |-> 1, r2 |-> 0]
+
+State 4: <Send line 77, col 3 to line 81, col 86 of module Commit>
+/\ phase = [a1 |-> "ready", a2 |-> "ready", a3 |-> "sending"]
+/\ rseen = [a1 |-> 0, a2 |-> 0, a3 |-> 0]
+/\ attempts = [a1 |-> 0, a2 |-> 0, a3 |-> 1]
+/\ now = 0
+/\ bank = [a1 |-> FALSE, a2 |-> FALSE, a3 |-> FALSE]
+/\ lock = [r1 |-> "none", r2 |-> "a3"]
+/\ net = {[act |-> "a3", at |-> 0, rv |-> 1]}
+/\ lease = [a1 |-> 0, a2 |-> 0, a3 |-> 1]
+/\ ver = [r1 |-> 1, r2 |-> 0]
+/\ replies = {}
+/\ sent = [a1 |-> FALSE, a2 |-> FALSE, a3 |-> TRUE]
+/\ paid = [f1 |-> 0, f2 |-> 0]
+/\ held = [f1 |-> 0, f2 |-> 1]
+/\ avail = [f1 |-> 1, f2 |-> 0]
+/\ seen = [a1 |-> 0, a2 |-> 0, a3 |-> 0]
+/\ puts = [r1 |-> 1, r2 |-> 0]
+
+777 states generated, 558 distinct states found, 371 states left on queue.
+The depth of the complete state graph search is 9.
+The average outdegree of the complete state graph is 3 (minimum is 0, the maximum 7 and the 95th percentile is 6).
+Finished in 00s at (2026-12-07 21:48:22)

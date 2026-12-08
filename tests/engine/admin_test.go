@@ -83,11 +83,11 @@ func TestOlderRecordChangeNeverWins(t *testing.T) {
 func TestRecordInUseWaitsForTheAction(t *testing.T) {
 	r := rig.New(t)
 	a := r.Propose(r.Invoice("w1"), engine.Ready)
-	r.In.DB.Collection("records").UpdateOne(ctx, map[string]any{"_id": "payees/acme"}, map[string]any{"$set": map[string]any{"readers": 1}})
+	r.In.DB.Collection("records").UpdateOne(ctx, map[string]any{"_id": "payees/acme"}, map[string]any{"$set": map[string]any{"lock": "act_changing_it"}})
 	if err := r.Record("payees/acme", map[string]string{"account": "GB33LATE"}); !errors.Is(err, engine.ErrConflict) {
 		t.Fatalf("changed a record an action relies on: %v", err)
 	}
-	r.In.DB.Collection("records").UpdateOne(ctx, map[string]any{"_id": "payees/acme"}, map[string]any{"$unset": map[string]any{"readers": ""}})
+	r.In.DB.Collection("records").UpdateOne(ctx, map[string]any{"_id": "payees/acme"}, map[string]any{"$unset": map[string]any{"lock": ""}})
 	r.Ok(r.Ex.Sweep(ctx)) // applied once the record is free
 	if rec, _ := r.In.Record(ctx, "payees/acme"); rec.Data["account"] != "GB33LATE" {
 		t.Fatal("waiting change was never applied")

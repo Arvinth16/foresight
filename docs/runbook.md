@@ -69,6 +69,20 @@ Prometheus cannot scrape a service. `kubectl get pods -A | grep -v Running` and 
 (`kubectl -n <namespace> describe pod <pod>`). Readiness probes take a replica out of service when it cannot
 reach MongoDB; the disruption budgets keep one gateway, policy and executor replica during drains.
 
+## Slow rulings
+
+Policy rulings are slowing down. Each ruling reads the mandate, evidence, the payee's trusted account,
+recent actions and stops in one MongoDB transaction; past the executor's 5 s timeout, proposals are
+refused with "the policy service is unavailable". In the soak this came from queries that grew with the
+data (`docs/postmortem-soak.md`). Look at MongoDB's slow-query log:
+`kubectl -n foresight-data logs mongo-0 | grep '"Slow query"'` and check each query has an index.
+
+## Alert pipeline silent
+
+The always-firing Watchdog alert has not reached the receiver for 10 minutes, so other alerts may not be
+reaching anyone either. Check `kubectl -n foresight-watch get pods` (alertmanager, alertlog) and
+`kubectl -n foresight-watch logs deploy/alertmanager`. Prometheus's own Alerts page still shows alerts.
+
 ## Approvals waiting
 
 An action has waited over an hour for a person. It expires on its own; nothing is paid without approval.

@@ -144,17 +144,16 @@ func (e *Executor) ApplyRecord(ctx context.Context, id string) error {
 	}
 	return e.tx(ctx, func(ctx context.Context) error {
 		var cur struct {
-			V       int64  `bson:"v"`
-			Lock    string `bson:"lock"`
-			Readers int    `bson:"readers"`
-			PutAt   int64  `bson:"put_at"`
+			V     int64  `bson:"v"`
+			Lock  string `bson:"lock"`
+			PutAt int64  `bson:"put_at"`
 		}
 		err := e.c("records").FindOne(ctx, bson.M{"_id": p.Record}).Decode(&cur)
 		exists := err == nil
 		if err != nil && !errors.Is(err, mongo.ErrNoDocuments) {
 			return err
 		}
-		if exists && (cur.Lock != "" || cur.Readers > 0) {
+		if exists && cur.Lock != "" {
 			return ErrConflict // try again once the action finishes
 		}
 		if ok, err := e.applied(ctx, "record/"+p.ID); !ok {

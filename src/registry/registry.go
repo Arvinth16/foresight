@@ -66,6 +66,14 @@ type GuestPin struct {
 	SHA256 string `json:"sha256"`
 }
 
+// JWK is an elliptic-curve public key as RFC 7517 writes it.
+type JWK struct {
+	Kty string `json:"kty"`
+	Crv string `json:"crv"`
+	X   string `json:"x"`
+	Y   string `json:"y"`
+}
+
 type Registry struct {
 	Principals map[string]sign.Key `json:"principals"`
 	Agents     map[string]sign.Key `json:"agents"`
@@ -84,6 +92,11 @@ type Registry struct {
 	// Trusted lists control domains the threat model already trusts: the bank that executes payments
 	// can misdirect money anyway, so a value only it signed adds no party to trust. Admin-signed with the rest.
 	Trusted []string `json:"trusted,omitempty"`
+	// AP2Issuers are principals who sign AP2 open Payment Mandates (Google's Agent Payments Protocol)
+	// instead of Foresight mandates, by the P-256 key they sign with. AP2Agents binds each agent to the
+	// RFC 7638 thumbprints of the keys AP2 mandates may name in "cnf".
+	AP2Issuers map[string]JWK      `json:"ap2_issuers,omitempty"`
+	AP2Agents  map[string][]string `json:"ap2_agents,omitempty"`
 	// Sig is the administrator's signature over everything above (kind "registry").
 	Sig string `json:"sig,omitempty"`
 }

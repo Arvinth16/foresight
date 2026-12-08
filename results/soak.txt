@@ -72,3 +72,11 @@ in flight afterwards: 0 open, 0 parked. All 10,000 payments of this run were pro
 Stripe's count since 17:10 also includes about 3,300 payments from the first attempt that settled late; every action was charged exactly once.
 Memory: executor and gateway fell (about 125 -> 75 MiB, 117 -> 57 MiB); the sealer grew 35 -> 105 MiB. Its loop reads every action and
 every seal on each pass, so its work and memory grow with history: the next scaling fix after the payee hot document.
+
+# Third run (2026-12-07 night), after the payee version check (ADR 0001): 3,000 payments, 8 at a time; payee record version before: 41
+audit intact 3000/3000, fully sealed 3000, incidents 21
+final map[settled:3000] map[] after 180.2s
+proposed 3000 in 34.7s = 87/s  p50 85ms  p95 157ms  max 472ms  client retries 0
+proposing 3000
+elapsed 220s (load tool total). Stripe's own records: 3,000 PaymentIntents for 3,000 actions, none charged twice; incidents still 21 (none new).
+(The payee record's version could not be read afterwards: the database query helper returned nothing. That payments leave it unwritten is tested by TestPaymentsToOnePayeeDoNotWriteIt.)

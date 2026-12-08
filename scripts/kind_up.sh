@@ -10,7 +10,7 @@ docker build -q -t foresight:dev . >/dev/null
 kind get clusters 2>/dev/null | grep -qx foresight || kind create cluster --config config/kind.yaml --image kindest/node:v1.37.0 --wait 120s
 load() { docker save --platform "linux/$ARCH" "$1" | docker exec -i foresight-control-plane ctr -n k8s.io images import --snapshotter overlayfs - >/dev/null; }
 load foresight:dev
-for i in redis:8-alpine mongo:8 prom/prometheus:latest grafana/grafana:latest hashicorp/vault:latest postgres:17-alpine apache/kafka:latest; do docker exec foresight-control-plane crictl images -o json | grep -q "$i\"" || load $i; done
+for i in redis:8-alpine mongo:8 prom/prometheus:latest prom/alertmanager:latest grafana/grafana:latest hashicorp/vault:latest postgres:17-alpine apache/kafka:latest; do docker exec foresight-control-plane crictl images -o json | grep -q "$i\"" || load $i; done
 $K apply -f config/k8s/00-namespaces.yaml -f config/k8s/05-network.yaml >/dev/null
 # passwords and a certificate for the pieces added after first setup (relay, ledger, PostgreSQL)
 for u in relay ledger; do [ -s $L/mongo.$u.pw ] || (umask 077; openssl rand -hex 24 > $L/mongo.$u.pw); done
@@ -60,6 +60,9 @@ if [ -f $L/stripe_test_key ]; then
   # Internal TLS pins config/local/tls/ca.crt explicitly, so this only affects the Stripe client.
   STRIPE=("STRIPE_KEY_FILE=/s/stripe_test_key" "SSL_CERT_FILE=/s/public_roots.pem")
   XFILES=(--from-file=$L/stripe_test_key --from-file=public_roots.pem=/etc/ssl/cert.pem)
+  if [ -f $L/stripe_connect.json ]; then # supplier payouts through Stripe Connect (scripts/stripe_connect_setup.py)
+    STRIPE+=("STRIPE_CONNECT_FILE=/s/stripe_connect.json"); XFILES+=(--from-file=$L/stripe_connect.json)
+  fi
   $K apply -f config/k8s/06-stripe-egress.yaml >/dev/null
 else
   $K -n foresight-executor delete networkpolicy stripe-egress --ignore-not-found >/dev/null
@@ -135,7 +138,7 @@ cm() { ns=$1; n=$2; shift 2; $K -n $ns create configmap $n "$@" --dry-run=client
 cm foresight-watch ca --from-file=$L/tls/ca.crt   # public: lets Prometheus check the policy service's certificate
 cm foresight-watch grafana-dashboard --from-file=foresight.json=config/grafana/foresight.json
 $K apply -f config/k8s/20-services.yaml -f config/k8s/30-watch.yaml >/dev/null
-$K -n foresight-watch rollout restart deploy/prometheus deploy/grafana >/dev/null
+$K -n foresight-watch rollout restart deploy/prometheus deploy/grafana deploy/alertmanager deploy/alertlog >/dev/null
 # Optional HTTPS console (CONSOLE_TLS=1): the port mapped to this machine serves TLS 1.3 with a localhost
 # certificate from the local CA. Browsers allow passkeys over it only once that CA is trusted:
 #   sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain config/local/tls/ca.crt

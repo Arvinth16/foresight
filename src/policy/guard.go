@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 
+	"foresight/src/ap2"
 	"foresight/src/contract"
 	"foresight/src/evidence"
 	"foresight/src/registry"
@@ -31,6 +32,12 @@ const Halted = "stopped"
 func mandate(reg *registry.Registry, c contract.Contract, chain []contract.Contract) (string, error) {
 	cur := c
 	for i := 0; ; i++ {
+		if cur.Parent == "" && cur.AP2 != "" { // an AP2 mandate: valid only if it derives to exactly this contract
+			if err := ap2.Matches(reg, cur); err != nil {
+				return "", err
+			}
+			return cur.ID, nil
+		}
 		if cur.Parent == "" {
 			if !sign.Verify(reg.Principals[cur.Principal], "mandate", cur.Body(), cur.Sig) {
 				return "", errors.New("mandate signature is invalid")

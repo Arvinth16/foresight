@@ -7,12 +7,10 @@ import (
 	"foresight/src/metrics"
 	"foresight/src/telemetry"
 	"go.opentelemetry.io/otel/attribute"
-	"log/slog"
 	"sync"
 	"time"
 
 	"foresight/src/approve"
-	"foresight/src/bank"
 	"foresight/src/contract"
 	"foresight/src/evidence"
 	"foresight/src/policy"
@@ -209,7 +207,7 @@ func (e *Executor) reserve(ctx context.Context, id string, r policy.Ruling) erro
 		}
 	}
 	for _, x := range w {
-		u, err := e.c("records").UpdateOne(ctx, bson.M{"_id": x, "v": vs[x], "lock": bson.M{"$exists": false}, "readers": bson.M{"$not": bson.M{"$gt": 0}}}, bson.M{"$set": bson.M{"lock": id}})
+		u, err := e.c("records").UpdateOne(ctx, bson.M{"_id": x, "v": vs[x], "lock": bson.M{"$exists": false}}, bson.M{"$set": bson.M{"lock": id}})
 		if err != nil {
 			return err
 		}
@@ -217,15 +215,9 @@ func (e *Executor) reserve(ctx context.Context, id string, r policy.Ruling) erro
 			return errBusy
 		}
 	}
-	for _, x := range rd {
-		u, err := e.c("records").UpdateOne(ctx, bson.M{"_id": x, "v": vs[x], "lock": bson.M{"$exists": false}}, bson.M{"$inc": bson.M{"readers": 1}})
-		if err != nil {
-			return err
-		}
-		if u.MatchedCount != 1 {
-			return errBusy
-		}
-	}
+	// Records it only reads (the payee) take no lock and are not written: their versions are in the intent,
+	// and every send attempt checks them (send). Writing a reader count here made every payment to one
+	// payee contend on that payee's document.
 	spend, err := e.hold(ctx, a)
 	if err != nil {
 		return err
@@ -352,47 +344,6 @@ func (e *Executor) refresh(ctx context.Context, a Action) error {
 	})
 }
 
-func (e *Executor) send(ctx context.Context, it Intent) error {
-	eff := state.Tools[it.Action.Tool].External(it.Action.Args)
-	if eff != nil {
-		sc, stop := context.WithTimeout(ctx, e.SendTimeout)
-		sc, sp := telemetry.Start(sc, "bank.send", attribute.String("action", it.ID), attribute.String("provider", eff.Provider))
-		defer sp.End()
-		t := time.Now()
-		err := e.Sender.Send(sc, eff.Provider, it.ID, eff.Payload)
-		stop()
-		metrics.SendSeconds.Observe(time.Since(t).Seconds())
-		if e.crash("after-send") {
-			return errCrash
-		}
-		switch {
-		case err == nil:
-			metrics.Sends.WithLabelValues("ok").Inc()
-		case errors.Is(err, bank.ErrRejected) && it.Attempts == 1:
-			metrics.Sends.WithLabelValues("rejected").Inc()
-			return e.release(ctx, it, Sending, "provider rejected it", "executor")
-		case eff.Idempotent && it.Attempts < maxAttempts:
-			metrics.Sends.WithLabelValues("retry").Inc()
-			slog.Warn("send will be retried", "action", it.ID, "attempt", it.Attempts, "err", err)
-			return nil // same key is retried by Sweep once the lease ends
-		default:
-			metrics.Sends.WithLabelValues("unclear").Inc()
-			slog.Warn("send outcome unclear; parked", "action", it.ID, "err", err)
-			return e.park(ctx, it.ID, "provider gave no clear answer")
-		}
-	}
-	return e.settle(ctx, it, Sending, "executor")
-}
-
-func (e *Executor) park(ctx context.Context, id, why string) error {
-	return e.tx(ctx, func(ctx context.Context) error {
-		if err := e.end(ctx, id, "open", "parked"); err != nil {
-			return err
-		}
-		return e.move(ctx, id, []Phase{Sending}, bson.M{"phase": Unknown, "reason": why}, "unknown", "executor", why)
-	})
-}
-
 var errMismatch = errors.New("commit did not match rehearsal")
 
 func was(p Phase) string {
@@ -432,9 +383,6 @@ func (e *Executor) settle(ctx context.Context, it Intent, from Phase, by string)
 				return errMismatch
 			}
 		}
-		if err := e.unread(ctx, it); err != nil {
-			return err
-		}
 		if fund, amt := tool.Escrow(it.Action.Args); amt > 0 {
 			if _, err := e.c("funds").UpdateOne(ctx, bson.M{"_id": fund}, bson.M{"$inc": bson.M{"held": -amt}}); err != nil {
 				return err
@@ -457,15 +405,6 @@ func (e *Executor) settle(ctx context.Context, it Intent, from Phase, by string)
 	return err
 }
 
-func (e *Executor) unread(ctx context.Context, it Intent) error {
-	for _, id := range state.Tools[it.Action.Tool].Reads(it.Action.Args) {
-		if _, err := e.c("records").UpdateOne(ctx, bson.M{"_id": id, "readers": bson.M{"$gt": 0}}, bson.M{"$inc": bson.M{"readers": -1}}); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // release returns money, limits and locks. The mandate stays used.
 func (e *Executor) release(ctx context.Context, it Intent, from Phase, why, by string) error {
 	err := e.tx(ctx, func(ctx context.Context) error {
@@ -480,9 +419,6 @@ func (e *Executor) release(ctx context.Context, it Intent, from Phase, why, by s
 			return err
 		}
 		if _, err := e.c("records").UpdateMany(ctx, bson.M{"lock": it.ID}, bson.M{"$unset": bson.M{"lock": ""}}); err != nil {
-			return err
-		}
-		if err := e.unread(ctx, it); err != nil {
 			return err
 		}
 		if fund, amt := state.Tools[it.Action.Tool].Escrow(it.Action.Args); amt > 0 {

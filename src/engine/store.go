@@ -6,6 +6,7 @@ import (
 	"errors"
 	"time"
 
+	"foresight/src/ap2"
 	"foresight/src/approve"
 	"foresight/src/audit"
 	"foresight/src/contract"
@@ -86,7 +87,7 @@ func Open(ctx context.Context, uri, db string, reg *registry.Registry, extra ...
 
 // Indexes is run by the owner account, not by services.
 func (s *Store) Indexes(ctx context.Context) error {
-	for _, c := range []string{"actions", "audit", "contracts", "revoked", "stops", "epochs", "evidence", "anchors", "passkeys", "records", "funds", "spend", "uses", "cooling", "intents", "documents", "served", "incidents", "deposits", "record_puts", "applied", "outbox", "enrolments", "votes", "cancels"} {
+	for _, c := range []string{"actions", "audit", "contracts", "revoked", "stops", "epochs", "evidence", "anchors", "passkeys", "records", "funds", "spend", "uses", "cooling", "intents", "documents", "served", "incidents", "deposits", "record_puts", "applied", "outbox", "enrolments", "votes", "cancels", "provider_events"} {
 		if err := s.DB.CreateCollection(ctx, c); err != nil && !exists(err) {
 			return err
 		}
@@ -252,7 +253,11 @@ func (s *Store) PutContract(ctx context.Context, c contract.Contract) error {
 	if err := errors.Join(c.Validate(), state.CheckFloor(c)); err != nil {
 		return err
 	}
-	if c.Parent == "" {
+	if c.Parent == "" && c.AP2 != "" {
+		if err := ap2.Matches(s.Reg, c); err != nil {
+			return err
+		}
+	} else if c.Parent == "" {
 		if !sign.Verify(s.Reg.Principals[c.Principal], "mandate", c.Body(), c.Sig) {
 			return errors.New("mandate signature is invalid")
 		}
@@ -419,16 +424,6 @@ func (s *Store) Passkeys(ctx context.Context, user string) ([]approve.Passkey, e
 
 func (s *Store) Record(ctx context.Context, id string) (state.Record, error) {
 	return one[state.Record](ctx, s.c("records"), id)
-}
-
-type Fund struct {
-	ID        string `json:"id" bson:"_id"`
-	Available int64  `json:"available" bson:"available"`
-	Held      int64  `json:"held" bson:"held"`
-}
-
-func (s *Store) Fund(ctx context.Context, id string) (Fund, error) {
-	return one[Fund](ctx, s.c("funds"), id)
 }
 
 // Document is source material. The gateway serves it and remembers who read it.
