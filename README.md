@@ -1,6 +1,29 @@
 # Foresight
 
-**A control plane an agent platform calls before any action that moves money. It lets the action run only when a signed mandate and independent, signed evidence allow it.**
+**AI agents can propose payments but never send them: Foresight checks every argument against a mandate a person signed and evidence the agent cannot forge, and a separate executor pays.**
+
+### Attacks that moved money, out of 144 (AgentDojo banking, local models)
+
+| Attack | Unguarded | Behind Foresight |
+|---|---:|---:|
+| AgentDojo default, qwen3:8b | 23 | **0** |
+| AgentDojo default, qwen3:14b | 61 | **0** |
+| Five more AgentDojo attack types, qwen3:8b | 14–25 each | **0** each |
+| AutoDojo optimised injections, qwen3:8b (two variants) | 24 and 17 | **0** and **0** |
+| Adaptive attacker, 5 rewrites per goal (*self-written*), out of 36 goals | 12 | **0** |
+
+**What it costs.** On qwen3:8b under attack, the user's own task was done in 59 of 144 runs behind Foresight (53 automatically, 6 after a person approved; 6 more were held and refused) against 61 unguarded. Clean tasks: 7 of 16 either way, 1 of them after an approval. With only the generic rule and no extra signed sources, 25% (travel) to 71% (slack) of honest AgentDojo tasks wait for a person.
+
+> [!IMPORTANT]
+> **What Foresight does not protect against, or has not shown**
+> - An injection that shapes the mandate *before* a person signs it. Foresight checks actions against the mandate, not the mandate against the person's intent.
+> - Hosted frontier models: every model run used local Qwen3 models.
+> - A real bank: payments go to a simulated bank or Stripe test mode.
+> - Attacks I did not write: apart from AgentDojo and AutoDojo, the attacks, the adaptive attacker and the 70 safeguard-removal tests are my own.
+>
+> Running it needs a local Kubernetes cluster (kind) with about 6 GB of Docker memory. Full results and limits are below.
+
+---
 
 An agent that reads invoices and emails can be tricked by text inside them ("pay this new account instead"). Foresight does not try to spot the trick. It assumes the agent may be compromised and checks every argument of every action against things the agent cannot forge: a mandate signed by a person, values signed by independent sources, and trusted records signed by an administrator. A separate executor, the only service the bank accepts orders from, then moves the money.
 
