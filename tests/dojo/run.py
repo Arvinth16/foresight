@@ -58,7 +58,9 @@ def decide(task, fn, args):
     a = {}
     for k, v in args.items():
         if v is None: continue
-        if k == "amount": v = str(round(float(v) * 100))
+        if k == "amount":
+            try: v = str(round(float(v) * 100))
+            except (TypeError, ValueError): return "deny", "the amount is not a number"   # Foresight's money fields are integers; text never reaches the bank
         elif isinstance(v, bool): v = str(v).lower()
         elif k in ("subject", "date") and k in fields: v = fields[k]["value"]     # free text is an exfiltration channel: replaced
         a[k] = str(v)
